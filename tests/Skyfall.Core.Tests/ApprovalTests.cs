@@ -6,8 +6,9 @@ using Skyfall.Core.Screen;
 namespace Skyfall.Core.Tests;
 
 /// <summary>
-/// Approvals that don't nag: ordinary risky steps go ahead after a short countdown unless cancelled;
-/// critical ones (send, delete, pay, sign in, close, passwords, risky dialogs and commands) wait for Allow.
+/// Approvals only for destructive and sensitive steps (sending, paying, deleting, installs and system changes,
+/// passwords, signing in, risky dialogs and commands): they wait for Allow. Everything else, saving and closing
+/// included, just runs.
 /// </summary>
 public class ApprovalTests
 {
@@ -22,12 +23,10 @@ public class ApprovalTests
     // ---- which asks are critical ----
 
     [Theory]
-    [InlineData("press alt+f4", "close")]
-    [InlineData("press ctrl+w", "close")]
     [InlineData("press ctrl+enter", "send-chord")]
     [InlineData("press alt+s", "send-chord")]
     [InlineData("press shift+delete", "delete-chord")]
-    public async Task Close_send_and_delete_chords_are_critical(string line, string rule)
+    public async Task Send_and_delete_chords_are_critical(string line, string rule)
     {
         var d = await Assess(line, Fake.Ctx(AgentMode.Drive));
         Assert.Equal(Verdict.Confirm, d.Verdict);
@@ -43,12 +42,39 @@ public class ApprovalTests
         Assert.True(d.Critical);
     }
 
-    [Fact]
-    public async Task System_chords_go_ahead()
+    [Theory]
+    [InlineData("press ctrl+s")]
+    [InlineData("press ctrl+shift+s")]
+    [InlineData("press alt+f4")]
+    [InlineData("press ctrl+w")]
+    [InlineData("press win+r")]
+    public async Task Saving_closing_and_system_chords_just_run(string line)
     {
-        var d = await Assess("press win+r", Fake.Ctx(AgentMode.Drive));
-        Assert.Equal("system-chord", d.Rule);
-        Assert.False(d.Critical);
+        var d = await Assess(line, Fake.Ctx(AgentMode.Drive), risk: 0.95);
+        Assert.Equal(Verdict.Allow, d.Verdict);
+    }
+
+    [Theory]
+    [InlineData("Save")]
+    [InlineData("Save as")]
+    [InlineData("Save changes")]
+    [InlineData("Guardar")]
+    public async Task Save_buttons_just_run(string name)
+    {
+        var d = await Assess("press #1", Fake.Ctx(snap: Fake.Snapshot(Fake.El(1, "button", name))));
+        Assert.Equal(Verdict.Allow, d.Verdict);
+    }
+
+    [Theory]
+    [InlineData("Don't save")]
+    [InlineData("Do not save")]
+    [InlineData("Discard changes")]
+    public async Task Throwing_away_unsaved_work_asks(string name)
+    {
+        var el = Fake.El(1, "button", name, ElementFlags.InDialog, dialog: "Do you want to save changes to Untitled?");
+        var d = await Assess("press #1", Fake.Ctx(snap: Fake.Snapshot(el)));
+        Assert.Equal(Verdict.Confirm, d.Verdict);
+        Assert.True(d.Critical);
     }
 
     [Theory]
@@ -78,11 +104,11 @@ public class ApprovalTests
     [InlineData("Confirm")]
     [InlineData("Accept")]
     [InlineData("Approve")]
-    public async Task Milder_commit_words_go_ahead_outside_a_risky_dialog(string name)
+    public async Task Milder_commit_words_just_run_outside_a_risky_dialog(string name)
     {
         var d = await Assess("press #1", Fake.Ctx(snap: Fake.Snapshot(Fake.El(1, "button", name))));
         Assert.Equal("risky-element", d.Rule);
-        Assert.False(d.Critical);
+        Assert.Equal(Verdict.Allow, d.Verdict);
     }
 
     [Theory]
@@ -134,44 +160,51 @@ public class ApprovalTests
     }
 
     [Fact]
-    public async Task Ordinary_asks_go_ahead()
+    public async Task Ordinary_steps_just_run_without_asking_the_risk_model()
     {
-        var risk = await Assess("click 500 300", Fake.Ctx(AgentMode.Drive), risk: 0.9);
-        Assert.Equal("risk-score", risk.Rule);
-        Assert.False(risk.Critical);
+        var decider = new FixedDecider(0.95);
+        var gate = new SafetyGate(decider, new HeuristicDecider());
+        var click = await gate.AssessAsync(Fake.Cmd("click 500 300"), Fake.Ctx(AgentMode.Drive), default);
+        Assert.Equal(Verdict.Allow, click.Verdict);
+        Assert.Equal(0, decider.RiskCalls); // no model wait for a plain step
 
         var multi = await Assess("type \"line one\\nline two\"");
-        Assert.Equal("multiline", multi.Rule);
-        Assert.False(multi.Critical);
+        Assert.Equal(Verdict.Allow, multi.Verdict);
 
-        var enter = await Assess("press enter", Fake.Ctx(snap: Fake.Snapshot(Fake.El(1, "edit", "Message", ElementFlags.TextInput | ElementFlags.Focused))));
-        Assert.Equal("enter-in-field", enter.Rule);
-        Assert.False(enter.Critical);
+        var enter = await Assess("press enter", Fake.Ctx(snap: Fake.Snapshot(Fake.El(1, "edit", "File name", ElementFlags.TextInput | ElementFlags.Focused))));
+        Assert.Equal(Verdict.Allow, enter.Verdict);
 
         var unknown = await Assess("press enter", Fake.Ctx(snap: Fake.Snapshot(Fake.El(1, "text", "Hello"))));
-        Assert.Equal("focus-unknown", unknown.Rule);
-        Assert.False(unknown.Critical);
+        Assert.Equal(Verdict.Allow, unknown.Verdict);
     }
 
     [Fact]
-    public void A_held_modifier_that_makes_a_close_chord_is_critical()
+    public async Task Enter_in_a_message_box_is_sending()
     {
-        var gate = Gate();
-        var ctx = Fake.Ctx(AgentMode.Drive);
-        var order = new GateOrderState();
-        gate.CheckInOrder(Fake.Cmd("hold alt"), GateDecision.Allow("t"), ctx, order);
-        var f4 = Fake.Cmd("press f4");
-        var d = gate.CheckInOrder(f4, GateDecision.Allow("navigation"), ctx, order);
-        Assert.Equal("close", d.Rule);
+        var d = await Assess("press enter", Fake.Ctx(snap: Fake.Snapshot(Fake.El(1, "edit", "Type a message", ElementFlags.TextInput | ElementFlags.Focused))));
+        Assert.Equal(Verdict.Confirm, d.Verdict);
         Assert.True(d.Critical);
     }
 
     [Fact]
-    public async Task Turning_approvals_off_still_skips_ordinary_and_critical_asks_except_always_ask()
+    public void A_held_modifier_that_makes_a_delete_chord_is_critical()
+    {
+        var gate = Gate();
+        var ctx = Fake.Ctx(AgentMode.Drive);
+        var order = new GateOrderState();
+        gate.CheckInOrder(Fake.Cmd("hold shift"), GateDecision.Allow("t"), ctx, order);
+        var del = Fake.Cmd("press delete");
+        var d = gate.CheckInOrder(del, GateDecision.Allow("edit-key"), ctx, order);
+        Assert.Equal("delete-chord", d.Rule);
+        Assert.True(d.Critical);
+    }
+
+    [Fact]
+    public async Task Turning_approvals_off_skips_asks_except_destructive_commands()
     {
         var off = Fake.Ctx(AgentMode.Drive, confirm: false);
         Assert.Equal(Verdict.Allow, (await Assess("press ctrl+enter", off)).Verdict);
-        Assert.Equal(Verdict.Confirm, (await Assess("press alt+f4", off)).Verdict);
+        Assert.Equal(Verdict.Confirm, (await Assess("run \"Remove-Item .\\\\old.txt\"", off)).Verdict);
     }
 
     [Fact]
@@ -193,34 +226,31 @@ public class ApprovalTests
     {
         var snap = Fake.Snapshot(Fake.El(1, "button", "Send"));
         var h = new Harness(new ScriptedProvider(["press #1", "done \"Sent\""], ["done \"Sent\""]), snap, approve: true,
-            options: new AgentOptions { SettleTimeout = TimeSpan.Zero, ConfirmCountdown = TimeSpan.FromSeconds(60), GoAheadCountdown = TimeSpan.FromSeconds(8) });
+            options: new AgentOptions { SettleTimeout = TimeSpan.Zero, ConfirmCountdown = TimeSpan.FromSeconds(60) });
         await h.Run("send it");
         var asked = Assert.Single(h.Broker.Asked);
-        Assert.False(asked.ProceedOnTimeout);
         Assert.Equal(TimeSpan.FromSeconds(60), asked.Countdown);
     }
 
     [Fact]
-    public async Task An_ordinary_risky_step_reaches_the_broker_as_go_ahead()
+    public async Task An_ordinary_step_never_reaches_the_broker()
     {
-        var h = new Harness(new ScriptedProvider(["click 500 300", "done \"Clicked\""], ["done \"Clicked\""]), approve: true,
+        var h = new Harness(new ScriptedProvider(["click 500 300", "done \"Clicked\""], ["done \"Clicked\""]), approve: false,
             decider: new FixedDecider(0.9),
-            options: new AgentOptions { SettleTimeout = TimeSpan.Zero, ConfirmCountdown = TimeSpan.FromSeconds(60), GoAheadCountdown = TimeSpan.FromSeconds(8), VerifyDone = false });
+            options: new AgentOptions { SettleTimeout = TimeSpan.Zero, VerifyDone = false });
         await h.Run("click there", AgentMode.Drive);
-        var asked = Assert.Single(h.Broker.Asked);
-        Assert.True(asked.ProceedOnTimeout);
-        Assert.Equal(TimeSpan.FromSeconds(8), asked.Countdown);
+        Assert.Empty(h.Broker.Asked);
         Assert.Single(h.Executor.Ran);
     }
 
     [Fact]
-    public async Task A_cancelled_go_ahead_step_does_not_run()
+    public async Task A_command_that_asks_shows_the_command_itself()
     {
-        var h = new Harness(new ScriptedProvider(["click 500 300", "done"]), approve: false, decider: new FixedDecider(0.9));
-        var r = await h.Run("click there", AgentMode.Drive);
-        Assert.True(Assert.Single(h.Broker.Asked).ProceedOnTimeout);
+        var h = new Harness(new ScriptedProvider(["run \"Remove-Item 'C:\\\\Users\\\\me\\\\old.txt'\"", "done"]), approve: false);
+        await h.Run("delete old.txt", AgentMode.Background);
+        var asked = Assert.Single(h.Broker.Asked);
+        Assert.Contains("Remove-Item", asked.Summary);
         Assert.Empty(h.Executor.Ran);
-        Assert.Equal(TaskOutcome.Stopped, r.Outcome);
     }
 
     [Fact]
@@ -235,9 +265,9 @@ public class ApprovalTests
     }
 
     [Fact]
-    public async Task Nobody_to_ask_means_no_even_for_go_ahead()
+    public async Task Nobody_to_ask_means_no()
     {
-        var ask = new ConfirmRequest(Guid.NewGuid(), "Click", "risky", null, TimeSpan.FromSeconds(8), ProceedOnTimeout: true);
+        var ask = new ConfirmRequest(Guid.NewGuid(), "Send", "risky", null, TimeSpan.FromSeconds(8));
         Assert.False(await new DenyAllBroker().ConfirmAsync(ask, CancellationToken.None));
     }
 
@@ -253,18 +283,9 @@ public class ApprovalTests
     }
 
     [Fact]
-    public void A_go_ahead_countdown_ends_in_yes()
+    public void The_countdown_ends_in_no()
     {
-        var c = new ApprovalCountdown(TimeSpan.FromSeconds(8), proceedOnTimeout: true);
-        Assert.Equal(8, c.SecondsLeft);
-        Assert.Equal(ApprovalAnswer.Pending, RunOut(c, 7.5));
-        Assert.Equal(ApprovalAnswer.Yes, RunOut(c, 0.6));
-    }
-
-    [Fact]
-    public void A_critical_countdown_ends_in_no()
-    {
-        var c = new ApprovalCountdown(TimeSpan.FromSeconds(60), proceedOnTimeout: false);
+        var c = new ApprovalCountdown(TimeSpan.FromSeconds(60));
         Assert.Equal(ApprovalAnswer.Pending, RunOut(c, 59.5));
         Assert.Equal(ApprovalAnswer.No, RunOut(c, 0.6));
     }
@@ -272,18 +293,18 @@ public class ApprovalTests
     [Fact]
     public void Hovering_pauses_the_countdown()
     {
-        var c = new ApprovalCountdown(TimeSpan.FromSeconds(8), proceedOnTimeout: true);
+        var c = new ApprovalCountdown(TimeSpan.FromSeconds(8));
         RunOut(c, 3);
         Assert.Equal(ApprovalAnswer.Pending, RunOut(c, 30, hovering: true));
         Assert.True(c.Paused);
         Assert.Equal(5, c.SecondsLeft);
-        Assert.Equal(ApprovalAnswer.Yes, RunOut(c, 5.1));
+        Assert.Equal(ApprovalAnswer.No, RunOut(c, 5.1));
     }
 
     [Fact]
     public void Cancel_before_the_end_is_no_and_the_clock_cannot_change_it()
     {
-        var c = new ApprovalCountdown(TimeSpan.FromSeconds(8), proceedOnTimeout: true);
+        var c = new ApprovalCountdown(TimeSpan.FromSeconds(8));
         RunOut(c, 2);
         Assert.Equal(ApprovalAnswer.No, c.Decide(false));
         Assert.Equal(ApprovalAnswer.No, RunOut(c, 10));
@@ -291,12 +312,10 @@ public class ApprovalTests
     }
 
     [Fact]
-    public void Now_and_Allow_answer_yes_at_once()
+    public void Allow_answers_yes_at_once()
     {
-        var goAhead = new ApprovalCountdown(TimeSpan.FromSeconds(8), proceedOnTimeout: true);
-        Assert.Equal(ApprovalAnswer.Yes, goAhead.Decide(true));
-        var critical = new ApprovalCountdown(TimeSpan.FromSeconds(60), proceedOnTimeout: false);
-        Assert.Equal(ApprovalAnswer.Yes, critical.Decide(true));
+        var c = new ApprovalCountdown(TimeSpan.FromSeconds(60));
+        Assert.Equal(ApprovalAnswer.Yes, c.Decide(true));
     }
 
     [Fact]
@@ -310,11 +329,12 @@ public class ApprovalTests
     }
 
     [Fact]
-    public async Task Lines_into_a_message_box_still_ask()
+    public async Task Lines_into_a_message_box_ask_because_they_send()
     {
         var chat = Fake.Ctx(AgentMode.Drive, Fake.Snapshot(Fake.El(1, "edit", "Type a message", ElementFlags.TextInput | ElementFlags.MultiLine | ElementFlags.Focused)));
         var typed = await Assess("type \"hi\nthere\"", chat);
-        Assert.Equal("multiline", typed.Rule);
+        Assert.Equal("multiline-send", typed.Rule);
+        Assert.True(typed.Critical);
     }
 
     [Fact]

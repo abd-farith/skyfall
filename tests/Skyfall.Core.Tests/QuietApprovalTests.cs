@@ -25,8 +25,6 @@ public class QuietApprovalTests
     }
 
     [Theory]
-    [InlineData("Save")]
-    [InlineData("Save changes")]
     [InlineData("Submit")]
     [InlineData("Pay now")]
     [InlineData("Place order")]
@@ -43,11 +41,10 @@ public class QuietApprovalTests
     [Theory]
     [InlineData("press ctrl+s")]
     [InlineData("press ctrl+shift+s")]
-    public void Saving_by_shortcut_asks(string line)
+    public void Saving_by_shortcut_just_runs(string line)
     {
-        var d = Assess(line, Fake.Snapshot(), new FixedDecider(0.0));
-        Assert.Equal(Verdict.Confirm, d.Verdict);
-        Assert.True(d.Critical);
+        var d = Assess(line, Fake.Snapshot(), new FixedDecider(0.99));
+        Assert.Equal(Verdict.Allow, d.Verdict);
     }
 
     [Fact]

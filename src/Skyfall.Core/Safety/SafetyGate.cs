@@ -9,10 +9,11 @@ public enum Verdict { Allow, Confirm, Deny }
 
 /// <summary>
 /// What the gate decided for one command, and why (in plain words).
-/// <para><see cref="AlwaysAsk"/>: asks even when approvals are turned off (closing, quitting, risky commands).</para>
-/// <para><see cref="Critical"/>: an ask that waits for an explicit Allow (sending, deleting, paying, signing in,
-/// closing, passwords and sensitive fields, risky dialogs, risky commands). Other asks go ahead when a short
-/// countdown ends unless you cancel.</para>
+/// <para>Only destructive and sensitive actions ask (the user's choice): sending or submitting, paying, deleting or
+/// discarding, installs and system changes, passwords and sensitive fields, signing in, risky dialogs. Every ask is
+/// <see cref="Critical"/>: it waits for an explicit Allow. A rule that judges a step mildly risky (Enter in a field,
+/// an unknown focus, "Confirm") still names itself, but the step just runs (<see cref="SafetyGate"/>'s Finalize).</para>
+/// <para><see cref="AlwaysAsk"/>: asks even when approvals are turned off (destructive commands).</para>
 /// </summary>
 public sealed record GateDecision(Verdict Verdict, string Reason, string Rule, double? Risk = null, bool AlwaysAsk = false, bool Critical = false)
 {
@@ -27,7 +28,9 @@ public sealed record GateContext(
     AgentMode Mode,
     string TaskText,
     ScreenSnapshot? Snapshot,
-    bool ConfirmationsEnabled = true);
+    bool ConfirmationsEnabled = true,
+    /// <summary>Who asked: AI tools (MCP) never get to run commands.</summary>
+    RequestOrigin Origin = RequestOrigin.User);
 
 /// <summary>State carried across commands in the order they run.</summary>
 public sealed class GateOrderState
@@ -47,15 +50,14 @@ public sealed class GateOrderState
 
 public sealed record SafetyOptions
 {
-    /// <summary>Decider risk at or above this asks first.</summary>
-    /// <summary>Decider risk at or above this asks. High on purpose: only important actions should interrupt.</summary>
+    /// <summary>Decider risk at or above this makes an unfamiliar command ask. High on purpose: only important actions interrupt.</summary>
     public double RiskThreshold { get; init; } = 0.8;
     public TimeSpan DeciderTimeout { get; init; } = TimeSpan.FromSeconds(2.5);
 }
 
 /// <summary>
-/// Judges every command before it runs. Order of checks:
-/// mode limits → never-type rules → always-ask keys → element floor → fast path → decider risk score.
+/// Judges every command before it runs, by rules: mode limits → never-type rules → destructive keys → element floor.
+/// The decider (a model) is asked only about a PowerShell command the rules can't place; plain UI steps never wait for it.
 /// <see cref="AssessAsync"/> may run concurrently for lines of one reply; <see cref="CheckInOrder"/>
 /// runs as each command is about to execute, with the keys held at that moment.
 /// </summary>
@@ -63,10 +65,7 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
 {
     private readonly SafetyOptions _options = options ?? new SafetyOptions();
 
-    // Chords that always ask, even when confirmations are turned off: they close or quit things.
-    private static readonly string[] CloseChords = ["alt+f4", "ctrl+w", "ctrl+f4", "ctrl+q", "ctrl+shift+w", "ctrl+shift+q"];
     private static readonly string[] SendChords = ["ctrl+enter", "ctrl+shift+enter", "alt+s", "ctrl+shift+s+enter"];
-    private static readonly string[] SystemChords = ["win+r", "win+l", "win+x", "ctrl+shift+esc", "win+i"];
     private static readonly string[] DeleteChords = ["shift+delete"];
     private static readonly string[] Impossible = ["ctrl+alt+delete"];
 
@@ -75,14 +74,12 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
     {
         "tab", "esc", "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
     };
-    // Saving is one of the important actions the user wants to approve.
-    private static readonly string[] SaveChords = ["ctrl+s", "ctrl+shift+s"];
-
     private static readonly string[] SafeChords =
     [
         "ctrl+c", "ctrl+a", "ctrl+z", "ctrl+y", "ctrl+f", "ctrl+t", "ctrl+l", "ctrl+tab", "ctrl+shift+tab", "ctrl+plus",
         "ctrl+equals", "ctrl+minus", "ctrl+0", "ctrl+home", "ctrl+end", "alt+left", "alt+right", "f5", "ctrl+r", "ctrl+n",
-        "ctrl+b", "ctrl+i", "ctrl+u", "ctrl+shift+t", "ctrl+left", "ctrl+right", "shift+tab", "ctrl+pageup",
+        "ctrl+b", "ctrl+i", "ctrl+u", "ctrl+shift+t", "ctrl+s", "ctrl+shift+s", "ctrl+v", "ctrl+x", "ctrl+p",
+        "alt+f4", "ctrl+w", "ctrl+f4", "ctrl+q", "ctrl+shift+w", "ctrl+shift+q", "ctrl+left", "ctrl+right", "shift+tab", "ctrl+pageup",
         "ctrl+pagedown", "f3", "shift+f3", "ctrl+g", "ctrl+h", "f2", "f11", "ctrl+shift+n", "alt+d", "f6",
         "shift+up", "shift+down", "shift+left", "shift+right", "shift+home", "shift+end", "ctrl+shift+left", "ctrl+shift+right",
     ];
@@ -95,8 +92,10 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
     {
         var quick = AssessRules(command, ctx);
         if (quick is not null) return Finalize(quick, ctx);
+        // Plain steps run without waiting for a model: the rules above already stopped anything destructive.
+        if (command is not RunCommand) return GateDecision.Allow("plain-step");
 
-        // Needs a judgement: ask the decider, fall back to the offline heuristic.
+        // A command the rules can't place: ask the decider, fall back to the offline heuristic.
         var question = RiskQuestion.For(command, ctx);
         double risk;
         try
@@ -115,8 +114,8 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
         }
 
         var decision = risk >= _options.RiskThreshold
-            ? GateDecision.Ask("risk-score", $"This might be hard to undo (risk {risk:0.00})", risk: risk)
-            : new GateDecision(Verdict.Allow, "", "risk-score", risk);
+            ? GateDecision.Ask("run-risk", $"Run a command that might be hard to undo (risk {risk:0.00})", always: true, risk: risk)
+            : new GateDecision(Verdict.Allow, "", "run-risk", risk);
         return Finalize(decision, ctx);
     }
 
@@ -145,8 +144,12 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
 
             case RunCommand run:
             {
-                if (ctx.Mode is not (AgentMode.Drive or AgentMode.DryRun))
-                    return GateDecision.Refuse("run-drive-only", "Running commands is a Drive mode ability; do it through the app instead");
+                // Another AI tool driving Skyfall never runs commands: it works through apps on screen only.
+                if (ctx.Origin == RequestOrigin.Automation)
+                    return GateDecision.Refuse("run-ai-tools", "AI tools can't run commands through Skyfall");
+                // Commands never touch the screen, so Background runs them as well as Drive. Guide never acts (above).
+                if (ctx.Mode is not (AgentMode.Background or AgentMode.Drive or AgentMode.DryRun))
+                    return GateDecision.Refuse("run-mode", "Running commands needs Background or Drive mode");
                 if (ShellRules.Denied(run.Script) is { } hit)
                     return GateDecision.Refuse($"deny:{hit.Rule}", $"Skyfall never runs a command that {hit.Reason}");
                 var judged = ShellRules.Judge(run.Script);
@@ -155,6 +158,7 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
                     // Shown with the exact command, even when approvals are turned off.
                     ShellRules.Kind.AlwaysAsk => GateDecision.Ask("run-ask", $"Run a command that {judged.Reason}", always: true, critical: true),
                     ShellRules.Kind.ReadOnly => GateDecision.Allow("run-read-only", "The command only reads"),
+                    ShellRules.Kind.Safe => GateDecision.Allow("run-safe", "The command changes nothing that's already there"),
                     _ => null,
                 };
             }
@@ -171,12 +175,14 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
                 if (target is not null && RiskVocabulary.HasSensitiveWord(target.Naming))
                     return GateDecision.Ask("sensitive-field", $"Fill in \"{target.Name}\", which holds sensitive details", critical: true);
                 if (DenyRules.NeedsAsking(type.Text) is { } ask)
-                    return GateDecision.Ask($"ask:{ask.Rule}", $"Type text that {ask.Reason}");
+                    return GateDecision.Ask($"ask:{ask.Rule}", $"Type text that {ask.Reason}", critical: true); // it could run code
                 // Line breaks in a document or a multi-line box are just lines (a list, a note); elsewhere one can send or run things.
                 if (type.Text.Contains('\n'))
-                    return target is not null && IsLineEditor(target)
-                        ? GateDecision.Allow("document-lines", "Lines of text into a document")
-                        : GateDecision.Ask("multiline", "Type several lines (a line break can send or run things)");
+                    return target is not null && IsLineEditor(target) ? GateDecision.Allow("document-lines", "Lines of text into a document")
+                        // In a chat or message box each line break sends: that's sending.
+                        : target is not null && LooksLikeComposer(target.Naming)
+                            ? GateDecision.Ask("multiline-send", $"Type several lines into \"{Short(target.Name)}\" (each line break sends)", critical: true)
+                            : GateDecision.Ask("multiline", "Type several lines (a line break can send or run things)");
                 if (target is not null && IsFastPathField(target))
                     return GateDecision.Allow("fast-path", "Plain text into a named field");
                 return null;
@@ -235,9 +241,7 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
         if (Impossible.Contains(s)) return GateDecision.Refuse("impossible-chord", "Windows does not let apps press Ctrl+Alt+Delete");
         if (ctx.Mode == AgentMode.Background && IsGlobalChord(chord))
             return GateDecision.Refuse("background-global", $"{chord.Display} would act outside the app; switch to Drive mode for that");
-        if (CloseChords.Any(chord.Is)) return GateDecision.Ask("close", $"{chord.Display} closes a window or quits an app", always: true, critical: true);
         if (SendChords.Any(chord.Is)) return GateDecision.Ask("send-chord", $"{chord.Display} usually sends", critical: true);
-        if (SystemChords.Any(chord.Is)) return GateDecision.Ask("system-chord", $"{chord.Display} opens a system tool");
         if (DeleteChords.Any(chord.Is)) return GateDecision.Ask("delete-chord", $"{chord.Display} deletes without the Recycle Bin", critical: true);
 
         var app = ctx.Snapshot?.App;
@@ -256,7 +260,8 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
                 && !focus.Has(ElementFlags.Search) && !focus.Has(ElementFlags.AddressBar)
                 && focus.Role is not "document" && !IsLineEditor(focus))
             {
-                return GateDecision.Ask("enter-in-field", $"Press Enter in \"{focus.Name}\" (this may send it)");
+                // Enter in a chat or message box sends it; in other fields it's ordinary.
+                return GateDecision.Ask("enter-in-field", $"Press Enter in \"{Short(focus.Name)}\" (this sends it)", critical: LooksLikeComposer(focus.Naming));
             }
             return IsHarmlessControl(focus) || focus.Has(ElementFlags.Search) || focus.Has(ElementFlags.AddressBar)
                 ? GateDecision.Allow("enter-safe")
@@ -266,7 +271,6 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
         if (chord.IsModifierOnly) return GateDecision.Allow("modifier-only");
         if (chord.ModifierKeys.Any() is false && (NavigationKeys.Contains(chord.MainKey!) || chord.MainKey!.StartsWith('f')))
             return GateDecision.Allow("navigation");
-        if (SaveChords.Any(chord.Is)) return GateDecision.Ask("save-chord", $"{chord.Display} saves", critical: true);
         if (SafeChords.Any(chord.Is)) return GateDecision.Allow("safe-chord");
         if (!chord.ModifierKeys.Any() && chord.MainKey!.Length == 1) return GateDecision.Allow("single-key");
         if (chord.Is("backspace") || chord.Is("delete")) return GateDecision.Allow("edit-key");
@@ -297,7 +301,7 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
     /// </summary>
     private static GateDecision? ElementFloor(ElementInfo e)
     {
-        if (NamesAnAction(e) && RiskVocabulary.FirstRiskWord(e.Naming) is { } word && !RiskVocabulary.IsBackOut(e.Name))
+        if (NamesAnAction(e) && RiskVocabulary.WorstRiskWord(e.Naming) is { } word && !RiskVocabulary.IsBackOut(e.Name))
         {
             var critical = RiskVocabulary.HasCriticalWord(e.Naming)
                 || (e.Has(ElementFlags.InDialog) && RiskVocabulary.HasRiskWord(e.DialogText));
@@ -348,7 +352,10 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
 
     private static GateDecision Finalize(GateDecision d, GateContext ctx)
     {
-        if (d.Verdict == Verdict.Confirm && !d.AlwaysAsk && !ctx.ConfirmationsEnabled)
+        if (d.Verdict != Verdict.Confirm) return d;
+        // Only destructive and sensitive steps stop for the user; a mildly risky one just runs.
+        if (!d.Critical) return d with { Verdict = Verdict.Allow, Reason = d.Reason + " (not destructive: no need to ask)" };
+        if (!d.AlwaysAsk && !ctx.ConfirmationsEnabled)
             return d with { Verdict = Verdict.Allow, Reason = d.Reason + " (asking is turned off)" };
         return d;
     }
@@ -364,7 +371,7 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
 
         // Lines typed (or Enter pressed) right after clicking into a document: the screen read before the click
         // didn't know where focus would be, but the click did. A document takes line breaks as lines.
-        if (assessed is { Verdict: Verdict.Confirm, Rule: "multiline" or "focus-unknown" or "enter-in-field" }
+        if (assessed is { Verdict: Verdict.Confirm or Verdict.Allow, Rule: "multiline" or "focus-unknown" or "enter-in-field" }
             && state.Clicked is { } clicked && IsLineEditor(clicked)
             && (command is TypeCommand { Element: null } || command is PressCommand { Chord.MainKey: "enter" }))
             assessed = GateDecision.Allow("document-lines", "Lines of text into a document");
@@ -403,7 +410,7 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
                 if (KeyChord.TryParse(combined, out var chord) && !chord.Equals(press.Chord))
                 {
                     var again = AssessChord(chord, ctx, ctx.Snapshot?.Elements ?? ElementTable.Empty);
-                    if (again is { Verdict: not Verdict.Allow }) return Finalize(again, ctx);
+                    if (again is not null && Finalize(again, ctx) is { Verdict: not Verdict.Allow } stricter) return stricter;
                 }
                 break;
             }

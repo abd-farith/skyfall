@@ -510,7 +510,7 @@ public sealed class SettingsWindow : FluentWindow
             Ui.Card(Ui.Status("Esc twice stops everything, in every mode. It can't be turned off.", "Good"),
                 Ui.Status("Skyfall never types commands that delete files, run downloaded code or switch off Windows Defender.", "Good"),
                 Ui.Status("Password fields are blacked out of screenshots and never read.", "Good")),
-            Ui.Row("Ask before risky steps", "Sending, deleting, paying, signing in and closing wait for your Allow. Other risky steps go ahead after a few seconds unless you cancel. Closing windows and quitting apps always ask.",
+            Ui.Row("Ask before risky steps", "Only destructive or sensitive steps wait for your Allow: sending, paying, deleting, installing, system changes, passwords and signing in. Everything else just runs. Commands that delete, install or change the system always ask.",
                 Ui.Toggle(S.ConfirmationsEnabled, v => Save(s => s.ConfirmationsEnabled = v))),
             Ui.Row("Time to decide", "For steps that wait for your Allow. If you don't answer, the answer is no.", Ui.Horizontal(seconds, secondsText)),
             Ui.Row("Allow Drive mode", "Lets Skyfall use your real mouse and keyboard. Moving the mouse or typing takes over.", Ui.Toggle(S.AllowDrive, v => Save(s => s.AllowDrive = v))),
