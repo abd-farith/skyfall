@@ -1,0 +1,67 @@
+<Window x:Class="Skyfall.App.Views.CompanionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="Skyfall companion" Width="760" Height="560"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" ShowActivated="False" ResizeMode="NoResize"
+        Focusable="False" IsHitTestVisible="False">
+    <Canvas x:Name="Root" Width="760" Height="560">
+        <!-- Motion trail -->
+        <Canvas x:Name="Trail" />
+
+        <!-- Listening rings -->
+        <Ellipse x:Name="Ring1" Width="40" Height="40" Canvas.Left="360" Canvas.Top="260" Stroke="#99F4C15D" StrokeThickness="2"
+                 RenderTransformOrigin="0.5,0.5" Opacity="0">
+            <Ellipse.RenderTransform><ScaleTransform x:Name="Ring1Scale" /></Ellipse.RenderTransform>
+        </Ellipse>
+        <Ellipse x:Name="Ring2" Width="40" Height="40" Canvas.Left="360" Canvas.Top="260" Stroke="#55F4C15D" StrokeThickness="2"
+                 RenderTransformOrigin="0.5,0.5" Opacity="0">
+            <Ellipse.RenderTransform><ScaleTransform x:Name="Ring2Scale" /></Ellipse.RenderTransform>
+        </Ellipse>
+
+        <!-- Glow and core -->
+        <Ellipse x:Name="Glow" Width="64" Height="64" Canvas.Left="348" Canvas.Top="248" RenderTransformOrigin="0.5,0.5">
+            <Ellipse.Fill>
+                <RadialGradientBrush>
+                    <GradientStop x:Name="GlowInner" Color="#99F4C15D" Offset="0" />
+                    <GradientStop x:Name="GlowOuter" Color="#00F4C15D" Offset="1" />
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+            <Ellipse.RenderTransform><ScaleTransform x:Name="GlowScale" /></Ellipse.RenderTransform>
+        </Ellipse>
+        <Path x:Name="Arc" Canvas.Left="366" Canvas.Top="266" Width="28" Height="28" Stroke="White" StrokeThickness="2.2"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" RenderTransformOrigin="0.5,0.5"
+              Data="M 14,2 A 12,12 0 0 1 26,14">
+            <Path.RenderTransform><RotateTransform x:Name="ArcRotate" /></Path.RenderTransform>
+        </Path>
+        <Ellipse x:Name="Core" Width="16" Height="16" Canvas.Left="372" Canvas.Top="272">
+            <Ellipse.Fill>
+                <RadialGradientBrush GradientOrigin="0.35,0.35">
+                    <GradientStop Color="White" Offset="0" />
+                    <GradientStop x:Name="CoreEdge" Color="#F4C15D" Offset="1" />
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+            <Ellipse.Effect>
+                <DropShadowEffect x:Name="CoreShadow" Color="#F4C15D" BlurRadius="10" ShadowDepth="0" Opacity="0.7" />
+            </Ellipse.Effect>
+        </Ellipse>
+        <ui:SymbolIcon x:Name="Glyph" Canvas.Left="372" Canvas.Top="272" Width="16" Height="16" FontSize="11" Foreground="#1B1406" Visibility="Collapsed" />
+
+        <!-- Label and speech bubble -->
+        <StackPanel x:Name="Callout" Canvas.Left="402" Canvas.Top="262" MaxWidth="350">
+            <Border x:Name="Label" CornerRadius="11" Padding="11,6" Background="#F2121A2C" BorderBrush="#66F4C15D" BorderThickness="1"
+                    HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse x:Name="LabelDot" Width="7" Height="7" Fill="#F4C15D" Margin="0,6,8,0" VerticalAlignment="Top" />
+                    <StackPanel>
+                        <!-- What you said, kept while it works and when it answers. -->
+                        <TextBlock x:Name="HeardText" Foreground="#AEB6CC" FontSize="13" FontStyle="Italic" LineHeight="19"
+                                   TextWrapping="Wrap" MaxWidth="320" Visibility="Collapsed" />
+                        <TextBlock x:Name="LabelText" Foreground="#ECEFF7" FontSize="13" LineHeight="19" TextWrapping="Wrap" MaxWidth="320" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Canvas>
+</Window>

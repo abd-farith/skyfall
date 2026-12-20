@@ -1,0 +1,27 @@
+<Window x:Class="Skyfall.FixtureApp.FixtureWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Skyfall Fixture" Width="560" Height="520" WindowStartupLocation="CenterScreen" FontSize="14">
+    <StackPanel Margin="20">
+        <TextBlock Text="Directory" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12" />
+        <StackPanel Orientation="Horizontal">
+            <TextBox x:Name="SearchBox" Width="300" Padding="4" AutomationProperties.Name="Search" AutomationProperties.AutomationId="SearchBox" />
+            <Button x:Name="SearchButton" Content="Search" Margin="8,0,0,0" Padding="14,4" Click="OnSearch" AutomationProperties.AutomationId="SearchButton" />
+        </StackPanel>
+        <TextBlock x:Name="ResultLabel" Text="No search yet" Margin="0,10,0,0" AutomationProperties.AutomationId="ResultLabel" />
+        <ListBox x:Name="People" Height="110" Margin="0,10,0,0" AutomationProperties.Name="People">
+            <ListBoxItem Content="Ada Lovelace" />
+            <ListBoxItem Content="Jev Petrov" />
+            <ListBoxItem Content="Grace Hopper" />
+        </ListBox>
+        <TextBlock Text="Sign in" FontWeight="SemiBold" Margin="0,16,0,4" />
+        <StackPanel Orientation="Horizontal">
+            <PasswordBox x:Name="Password" Width="200" Padding="4" AutomationProperties.Name="Password" />
+            <CheckBox Content="Remember me" Margin="12,0,0,0" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="Message" FontWeight="SemiBold" Margin="0,16,0,4" />
+        <TextBox x:Name="Message" Height="60" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Message" />
+        <Button Content="Send message" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="14,4" Click="OnSend" AutomationProperties.AutomationId="SendButton" />
+        <TextBlock x:Name="SentLabel" Text="" Margin="0,6,0,0" AutomationProperties.AutomationId="SentLabel" />
+    </StackPanel>
+</Window>

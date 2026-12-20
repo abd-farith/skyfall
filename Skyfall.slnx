@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Skyfall.App/Skyfall.App.csproj" />
+    <Project Path="src/Skyfall.Core/Skyfall.Core.csproj" />
+    <Project Path="src/Skyfall.Windows/Skyfall.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Skyfall.Core.Tests/Skyfall.Core.Tests.csproj" />
+    <Project Path="tests/Skyfall.Windows.Tests/Skyfall.Windows.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Skyfall.FixtureApp/Skyfall.FixtureApp.csproj" />
+  </Folder>
+</Solution>
