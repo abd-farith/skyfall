@@ -26,4 +26,14 @@
   <ItemGroup>
     <Resource Include="Assets\skyfall.ico" />
   </ItemGroup>
+
+  <!-- Release publish (build\pack.ps1, win-x64): Whisper.net copies its native runtimes for every platform,
+       including a 58 MB Linux Vulkan library. Keep only win-x64 (CPU, Vulkan, CUDA). Builds and `dotnet run` are unchanged. -->
+  <Target Name="SkyfallTrimNatives" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <ItemGroup>
+      <_SkyfallForeignNative Include="@(ResolvedFileToPublish)"
+        Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '^runtimes[\\/](vulkan[\\/]linux-|cuda[\\/]linux-|win-x86[\\/]|win-arm64[\\/])', RegexOptions.IgnoreCase))" />
+      <ResolvedFileToPublish Remove="@(_SkyfallForeignNative)" />
+    </ItemGroup>
+  </Target>
 </Project>
