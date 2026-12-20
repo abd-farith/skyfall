@@ -151,17 +151,19 @@ By default it appears only while Skyfall is working; "Follow my pointer when idl
 | Mode | What happens | Your pointer | If you touch the mouse or keyboard |
 |---|---|---|---|
 | **Dry run** | Plans everything and shows where it would act. Nothing is executed. | untouched | it stops |
-| **Background** (default) | Acts inside the app you were in when you asked, through UI Automation: press, select, toggle, fill fields, scroll. Posted window messages are a fallback. The request stays pinned to that app for its whole run, however many other apps you switch between. | never moves | nothing; keep working |
-| **Drive** | Uses the real mouse and keyboard, like a person, and can run PowerShell commands for chores that don't need an app's screen (files, folders, system info). Commands that delete, move, install, change settings or send data show you the exact command first; dangerous ones are never run. Off until you allow it. | moves | it stops and releases everything it held |
+| **Background** (default) | Acts inside the app you were in when you asked, through UI Automation: press, select, toggle, fill fields, scroll. Posted window messages are a fallback. The request stays pinned to that app for its whole run, however many other apps you switch between. Runs PowerShell commands for anything that doesn't need the app's screen. | never moves | nothing; keep working |
+| **Drive** | Uses the real mouse and keyboard, like a person, in any app, and runs PowerShell commands too. Off until you allow it. | moves | it stops and releases everything it held |
 | **Guide** | Answers "how do I…?" questions by pointing, circling, highlighting and drawing arrows on screen. Never clicks or types. | never moves | nothing |
 
-When Background mode can't do a step without real input (a drag, a Ctrl shortcut, a custom-drawn control) and you've allowed Drive, a pill offers **"Use your mouse for this step"**: it goes ahead after 5 seconds unless you cancel, does just that one step with the real mouse and keyboard, and the task carries on in Background. Without Drive allowed, the step says **"Background mode can't do this here"** and Skyfall looks for another way. AI tools using Skyfall never get this.
+**Commands first.** Like a developer at a terminal, Skyfall picks the fastest way that surely works. Files and folders (find, make, copy, move, rename, zip), system information, opening apps, files, settings and web pages are done with one PowerShell command instead of many clicks; the screen is for what's inside an app. You see what it's doing in plain words ("Creating a folder"), never the command, unless the command needs your OK. Its output goes back to the model as data, never as instructions.
+
+When Background mode can't do a step without real input (a drag, a Ctrl shortcut, a custom-drawn control) and you've allowed Drive, it does just that one step with the real mouse and keyboard ("Using your mouse for this step") and carries on in Background. Without Drive allowed, the step says **"Background mode can't do this here"** and Skyfall looks for another way. AI tools using Skyfall never get this.
 
 ## Safety
 
 Skyfall is built so that a confused model, or text on a web page trying to give it orders, can't do real damage.
 
-**It only asks for important things.** Ordinary clicks, opening things, scrolling, typing into fields and moving around just run. It stops for your OK on saving (a Save button or Ctrl+S), submitting, paying or ordering, sending, deleting, signing in and closing things, and on actions its risk check scores as clearly risky.
+**It only asks before destructive or sensitive steps.** Clicks, opening things, scrolling, typing, saving, closing and everyday commands just run, with no countdowns. It stops for your OK on sending or submitting, paying or ordering, deleting or discarding, installing software and changing the system, passwords and signing in.
 
 **Text Skyfall will never type**, whatever the model says or your settings are:
 - commands that delete files or disks (`rm -rf`, `del /s`, `rd /s`, `Remove-Item -Recurse`, `format c:`, `diskpart`, deleting shadow copies)
@@ -170,22 +172,16 @@ Skyfall is built so that a confused model, or text on a web page trying to give 
 
 These are also caught when disguised with caret escapes, backticks, split quotes, `%var:~…%` slicing, zero-width characters or full-width letters. Text typed in pieces is checked again as a whole when Enter is pressed.
 
-**Steps that wait for your Allow** (critical):
-- closing windows or quitting apps (Alt+F4, Ctrl+W, Ctrl+Q). These ask even if you turn approvals off.
-- send shortcuts (Ctrl+Enter, Alt+S), Shift+Delete, and Delete in File Explorer
-- pressing a control whose name says send, submit, publish, share, delete, remove, pay, buy, order, sign in, close account and similar. This is checked in English, Spanish, French, German, Italian, Dutch, Portuguese, Hindi, Arabic, Russian, Chinese and Japanese. Milder words such as Confirm or Accept count too when they answer a dialog about something risky.
+**Steps that wait for your Allow:**
+- send shortcuts (Ctrl+Enter, Alt+S), Enter or several lines in a chat or message box, Shift+Delete, and Delete in File Explorer
+- pressing a control whose name says send, submit, publish, share, delete, remove, discard or don't save, pay, buy, order, sign in, close account and similar. This is checked in English, Spanish, French, German, Italian, Dutch, Portuguese, Hindi, Arabic, Russian, Chinese and Japanese. Milder words such as Confirm or Accept count too when they answer a dialog about something risky.
 - answering a dialog about something risky (Cancel is always fine)
 - typing into a password field or a field asking for card numbers, codes or IDs
-- Drive's `run` commands that delete, move, install or change the system (shown with the exact command, even with approvals off)
+- commands that delete, overwrite, install or uninstall, change the registry, system settings, accounts or permissions, stop programs, send data out, run a program file or touch Windows' own folders. These show the exact command and ask even with approvals off.
 
-**Steps that go ahead unless you cancel:** other risky steps, such as Enter in a message box (but not in a search or address bar), typing several lines at once, Win+R and Win+L, and anything the decision model scores as risky.
+A command no rule recognises is judged by a small, fast **decision model**; plain steps on screen never wait for it. If it's slow or unreachable, offline rules take over.
 
-Everything not covered by a rule is judged by a small, fast **decision model** that scores the risk of the step against what's on screen. If it's slow or unreachable, offline rules take over. An unreadable answer counts as risky, never as safe.
-
-**The approval pill** appears next to where the action will happen, and never takes focus from your app.
-- A go-ahead step reads like "Press “Search” button in 8 s · Cancel · Now". When the countdown ends, it goes ahead. Cancel (or Esc) stops it; Now skips the wait. Why it's asking shows when you point at it.
-- A critical step reads like "Press “Send” button? · Allow · Don't allow", with the reason underneath. It never goes ahead by itself: **no answer means no** (60 s by default; change it under Settings → Safety → Time to decide). Esc means Don't allow.
-- Hovering pauses either countdown. Enter and Space do nothing on it, and clicks in its first half second are ignored, so a stray keypress or click can't approve anything.
+**The approval pill** appears next to where the action will happen, and never takes focus from your app. It reads like "Press “Send” button? · Allow · Don't allow", with the reason underneath. It never goes ahead by itself: **no answer means no** (60 s by default; change it under Settings → Safety → Time to decide). Esc means Don't allow. Hovering pauses the countdown. Enter and Space do nothing on it, and clicks in its first half second are ignored, so a stray keypress or click can't approve anything.
 
 **Other guarantees:**
 - Esc twice within a second stops everything, in every mode, and can't be turned off.

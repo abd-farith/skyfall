@@ -84,6 +84,8 @@ internal sealed class ScriptedProvider(params string[][] turns) : IModelProvider
 {
     public int Calls;
     public List<string> Prompts { get; } = [];
+    public List<Effort> Efforts { get; } = [];
+    public List<string> Systems { get; } = [];
     public VendorInfo Vendor { get; init; } = Vendors.Demo;
     public string Model { get; init; } = "script";
     public CoordinateSpace Space => CoordinateSpace.Pixels;
@@ -92,6 +94,8 @@ internal sealed class ScriptedProvider(params string[][] turns) : IModelProvider
     {
         var i = Interlocked.Increment(ref Calls) - 1;
         Prompts.Add(request.UserText);
+        Efforts.Add(request.Effort);
+        Systems.Add(request.System);
         var lines = i < turns.Length ? turns[i] : turns[^1];
         foreach (var line in lines)
         {
