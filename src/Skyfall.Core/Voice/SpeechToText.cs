@@ -52,6 +52,40 @@ public sealed record AudioClip(byte[] Pcm16, int SampleRate = 16000)
         return this with { Pcm16 = output };
     }
 
+    /// <summary>
+    /// The clip cut into pieces of at most <paramref name="maxSeconds"/>, for models that only take short audio.
+    /// Each cut is made at the quietest 50 ms in the last third of a piece, so words are rarely split.
+    /// </summary>
+    public IReadOnlyList<AudioClip> SplitAtPauses(double maxSeconds = 30)
+    {
+        var samples = Pcm16.Length / 2;
+        var max = (int)(maxSeconds * SampleRate);
+        if (samples <= max) return [this];
+        var window = SampleRate / 20;
+        var step = SampleRate / 100;
+        var pieces = new List<AudioClip>();
+        var start = 0;
+        while (samples - start > max)
+        {
+            var best = start + max;
+            var bestEnergy = double.MaxValue;
+            for (var w = start + max * 2 / 3; w + window <= start + max; w += step)
+            {
+                double sum = 0;
+                for (var i = w; i < w + window; i++)
+                {
+                    var v = (short)(Pcm16[i * 2] | (Pcm16[i * 2 + 1] << 8));
+                    sum += (double)v * v;
+                }
+                if (sum < bestEnergy) { bestEnergy = sum; best = w + window / 2; }
+            }
+            pieces.Add(new AudioClip(Pcm16[(start * 2)..(best * 2)], SampleRate));
+            start = best;
+        }
+        pieces.Add(new AudioClip(Pcm16[(start * 2)..], SampleRate));
+        return pieces;
+    }
+
     public byte[] ToWav()
     {
         using var ms = new MemoryStream();

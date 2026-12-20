@@ -534,7 +534,7 @@ public sealed class Shell : IDisposable
     /// <summary>Voice is off: offer to turn it on right here, downloading the on-device model if needed.</summary>
     private void OfferVoice()
     {
-        var model = SpeechModels.Default;
+        var model = SpeechModels.Recommended(_engine.Settings.Current.SpeechLanguage);
         var installed = SpeechModels.All.FirstOrDefault(LocalSpeech.IsInstalled);
         if (_engine.Downloads.Running(model) is { } job)
         {

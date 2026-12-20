@@ -211,7 +211,7 @@ public sealed class OnboardingWindow : FluentWindow
         var s = _engine.Settings.Current;
         var shortcut = Skyfall.Core.Commands.KeyChord.TryParse(s.TalkShortcut, out var c) ? c.Display : s.TalkShortcut;
         var choice = _engine.SpeechEngineChoice();
-        var model = SpeechModels.Default;
+        var model = SpeechModels.Recommended(s.SpeechLanguage);
         var downloads = _engine.Downloads;
         var progress = new ProgressBar { Width = 320, Height = 4, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
         var status = Ui.Caption(choice.Engine is { } e ? $"Voice is ready: {e.Name}." : "");
@@ -241,7 +241,7 @@ public sealed class OnboardingWindow : FluentWindow
             Ui.Status($"Or tap {shortcut} and type it. Tab switches mode.", "Info"),
             Ui.Status("Esc twice stops everything.", "Good"),
             Ui.Section("Voice"),
-            Ui.Caption($"{model.Name} runs on this PC: free, private, 99 languages. It downloads in the background."),
+            Ui.Caption($"{model.Name} runs on this PC: free, private, {model.Languages}. It downloads in the background."),
             Ui.Horizontal(download), progress, status);
     }
 }
