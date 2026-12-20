@@ -101,8 +101,7 @@ public class DriveHandoffTests
         var r = await h.Run("move the card to the done column");
         Assert.Equal(TaskOutcome.Completed, r.Outcome);
         Assert.Equal([AgentMode.Background, AgentMode.Drive], modes);
-        var asked = Assert.Single(h.Broker.Asked);
-        Assert.True(asked.ProceedOnTimeout);
+        Assert.Empty(h.Broker.Asked); // no pill: it just does it
         Assert.Contains("real mouse and keyboard", provider.Prompts[1]);
     }
 
@@ -125,5 +124,39 @@ public class DriveHandoffTests
         h.Executor.BehaviourWith = BackgroundCantDrive;
         await h.Runner.RunAsync(new TaskRequest("move the card", AgentMode.Background, RequestOrigin.Automation));
         Assert.Empty(h.Broker.Asked);
+    }
+}
+
+public class CommandsFirstTests
+{
+    [Fact]
+    public async Task The_quick_model_always_thinks_briefly_whatever_the_effort_setting()
+    {
+        var fast = new ScriptedProvider(["done \"Nothing to do\""]) { Model = "quick" };
+        var strong = new ScriptedProvider(["done \"Nothing to do\""]);
+        var h = new Harness(fast, strong: strong, options: new AgentOptions { SettleTimeout = TimeSpan.Zero, Effort = Effort.Careful });
+        await h.Run("check something");
+        Assert.Equal(Effort.Fast, Assert.Single(fast.Efforts));
+    }
+
+    [Fact]
+    public async Task Work_done_only_by_commands_needs_no_screen_check()
+    {
+        var provider = new ScriptedProvider(["run \"New-Item -ItemType Directory -Path Reports\"", "done \"Made Reports.\""]);
+        var h = new Harness(provider, decider: new FixedDecider(0.1, done: 0.1)); // the screen check would doubt it
+        h.Executor.Behaviour = c => ExecResult.Success("powershell", "exit 0");
+        var r = await h.Run("make a Reports folder");
+        Assert.Equal(TaskOutcome.Completed, r.Outcome);
+        Assert.Equal(1, provider.Calls);
+    }
+
+    [Fact]
+    public async Task The_planner_gets_the_pc_facts_and_commands_in_background()
+    {
+        var provider = new ScriptedProvider(["done \"ok\""]);
+        var h = new Harness(provider, options: new AgentOptions { SettleTimeout = TimeSpan.Zero, ComputerFacts = "Desktop: D:\\OneDrive\\Desktop" });
+        await h.Run("hi");
+        Assert.Contains("D:\\OneDrive\\Desktop", provider.Systems[0]);
+        Assert.Contains("run works here too", provider.Systems[0]);
     }
 }

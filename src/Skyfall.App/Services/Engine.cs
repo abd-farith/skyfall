@@ -96,7 +96,7 @@ public sealed class Engine : IDisposable
         {
             TargetLocked = () => _target.Locked is not null,
         };
-        _background = new BackgroundExecutor(Screen, _launcher);
+        _background = new BackgroundExecutor(Screen, _launcher, () => Settings.Current.Share == ShareScope.OneApp);
         _drive = new DriveExecutor(Screen, _launcher, _input, () => Settings.Current.Share == ShareScope.OneApp);
         _providers = new ProviderFactory(Keys, vendor => Settings.Current.BaseUrlFor(vendor));
 
@@ -203,6 +203,7 @@ public sealed class Engine : IDisposable
             ConfirmationsEnabled = s.ConfirmationsEnabled,
             ConfirmCountdown = TimeSpan.FromSeconds(Math.Clamp(s.ConfirmSeconds, 5, 120)),
             DriveHandoff = s.AllowDrive,
+            ComputerFacts = Skyfall.Windows.Platform.ComputerFacts.Text,
             Effort = s.Effort,
             VerifyDone = s.VerifyDone,
             PrivateApp = s.Share == ShareScope.OneApp,

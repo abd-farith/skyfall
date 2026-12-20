@@ -155,10 +155,16 @@ public abstract class ExecutorBase(ScreenSource screen, AppLauncher launcher) : 
 /// UI Automation first (press, select, fill), posted window messages as a best effort, and an
 /// honest "needs Drive" when neither can do it.
 /// </summary>
-public sealed class BackgroundExecutor(ScreenSource screen, AppLauncher launcher) : ExecutorBase(screen, launcher)
+public sealed class BackgroundExecutor(ScreenSource screen, AppLauncher launcher, Func<bool>? privateApp = null) : ExecutorBase(screen, launcher)
 {
     public override async Task<ExecResult> ExecuteAsync(Command command, ExecContext ctx, CancellationToken ct)
     {
+        // A PowerShell command needs no app on screen and never touches the pointer: Background runs it like Drive.
+        if (command is RunCommand run)
+            return privateApp?.Invoke() == true
+                ? ExecResult.Fail("Private mode limits Skyfall to one app, so it doesn't run commands")
+                : await ShellRunner.RunAsync(run.Script, ct).ConfigureAwait(false);
+
         // Some apps (WPF among them) pull themselves to the front when UI Automation fills a field or
         // presses a button. Background mode promises to leave you where you are, so give focus back.
         var before = GetAncestor(GetForegroundWindow(), GA_ROOT);

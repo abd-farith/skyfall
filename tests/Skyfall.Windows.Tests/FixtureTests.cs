@@ -150,6 +150,31 @@ public sealed class FixtureTests : IAsyncLifetime
         Assert.Equal("what you copied", OnSta(System.Windows.Clipboard.GetText));
     }
 
+    [Fact]
+    public async Task Background_runs_an_everyday_command_without_asking_or_moving_the_pointer()
+    {
+        var source = Source();
+        var broker = new Broker(false);
+        var runner = Runner(source, broker);
+        var folder = Path.Combine(Path.GetTempPath(), "skyfall-test-" + Guid.NewGuid().ToString("N")[..8]);
+        var before = Skyfall.Windows.Platform.Displays.Cursor();
+        try
+        {
+            var result = await runner.RunAsync(new TaskRequest("make a folder", AgentMode.Background,
+                Lines: [$"run \"New-Item -ItemType Directory -Path '{folder}'\""]));
+            Assert.True(result.Outcome == TaskOutcome.Completed,
+                result.Summary + " | " + string.Join(" | ", result.Steps.Select(s => $"{s.Line}: {s.State} {s.Message}")));
+            Assert.True(Directory.Exists(folder));
+            Assert.Empty(broker.Asked);
+            var after = Skyfall.Windows.Platform.Displays.Cursor();
+            Assert.Equal(before, after);
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder);
+        }
+    }
+
     private static T OnSta<T>(Func<T> work)
     {
         T result = default!;

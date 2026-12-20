@@ -18,11 +18,10 @@ public sealed record AgentOptions
     public int MaxCommandsPerTurn { get; init; } = 8;
     /// <summary>How long a critical approval waits for an explicit Allow before it counts as no.</summary>
     public TimeSpan ConfirmCountdown { get; init; } = TimeSpan.FromSeconds(60);
-    /// <summary>How long an ordinary risky step waits before it goes ahead, unless cancelled.</summary>
-    public TimeSpan GoAheadCountdown { get; init; } = TimeSpan.FromSeconds(8);
     /// <summary>The user has allowed Drive: a step Background can't do may be done once with the real mouse and keyboard.</summary>
     public bool DriveHandoff { get; init; }
-    public TimeSpan HandoffCountdown { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>Facts about this PC for the planner (its folders, Windows version, default browser), or null.</summary>
+    public string? ComputerFacts { get; init; }
     public bool ConfirmationsEnabled { get; init; } = true;
     public Effort Effort { get; init; } = Effort.Fast;
     /// <summary>Ask the decider whether the task is really done before accepting "done".</summary>
@@ -121,6 +120,7 @@ public sealed class AgentRunner(
         private readonly TaskPlan _plan = new();
         private TimeSpan _userWait;      // time spent waiting for approval: not working time
         private bool _actedAny;          // anything acted on the app during this request
+        private bool _actedOnScreen;     // something other than a PowerShell command acted (so the screen can show the result)
         private bool _planPushed;        // told once that "done" came with unticked steps
         private bool _askPushed;         // told once not to ask the user what it can decide itself
         private bool _actedSinceLook;    // something acted since the last snapshot (so its element list can't be reused)
@@ -210,7 +210,7 @@ public sealed class AgentRunner(
                     return Finish(TaskOutcome.NeedsYou, "This is taking too long, so I stopped. Try a smaller step.");
 
                 var provider = router.Tier == PlannerTier.Fast ? fast : strong;
-                var system = PromptBuilder.System(request.Mode, provider.Space);
+                var system = PromptBuilder.System(request.Mode, provider.Space, opts.ComputerFacts);
                 var seeWatch = Stopwatch.StartNew();
                 if (turn > 1 && !_freshSnapshot)
                 {
@@ -239,7 +239,9 @@ public sealed class AgentRunner(
 
                 Status(AgentStatus.Thinking, turn == 1 ? "Thinking" : "Thinking about the next step");
                 var planWatch = Stopwatch.StartNew();
-                var result = await TurnAsync(provider, new ModelRequest(system, PromptBuilder.User(ctxTurn), images, opts.MaxTokens, opts.Effort), snap).ConfigureAwait(false);
+                // The quick model always thinks briefly (that's what makes it quick); the chosen effort is for the strong one.
+                var effort = router.Tier == PlannerTier.Fast ? Effort.Fast : opts.Effort;
+                var result = await TurnAsync(provider, new ModelRequest(system, PromptBuilder.User(ctxTurn), images, opts.MaxTokens, effort), snap).ConfigureAwait(false);
                 var planMs = (int)planWatch.ElapsedMilliseconds;
                 if (result.Acted) _actedSinceLook = true;
                 _trace.Add($"t{turn} {(router.Tier == PlannerTier.Fast ? "fast" : "strong")} see={seeMs} plan={planMs}");
@@ -272,7 +274,8 @@ public sealed class AgentRunner(
                         continue;
                     }
                     var answer = _said.Count > 0 ? string.Join("\n", _said) : null;
-                    if (!_actedAny || request.Mode is AgentMode.DryRun or AgentMode.Guide || !opts.VerifyDone || doneChecked)
+                    // Only commands acted: their output already showed the result, and the screen couldn't show it anyway.
+                    if (!_actedAny || !_actedOnScreen || request.Mode is AgentMode.DryRun or AgentMode.Guide || !opts.VerifyDone || doneChecked)
                         return Finish(result.Acted || request.Mode != AgentMode.Guide ? (answer is not null && !result.Acted ? TaskOutcome.Answered : TaskOutcome.Completed) : TaskOutcome.Answered,
                             Summarize(summary, answer), answer);
 
@@ -526,9 +529,9 @@ public sealed class AgentRunner(
                 Status(AgentStatus.WaitingForYou, "Waiting for your OK");
                 Publish(step with { State = StepState.WaitingForYou, Message = decision.Reason });
                 var waitWatch = Stopwatch.StartNew();
-                var goAhead = !decision.Critical;
-                var ask = new ConfirmRequest(request.Id, said, decision.Reason, target,
-                    goAhead ? opts.GoAheadCountdown : opts.ConfirmCountdown, ProceedOnTimeout: goAhead);
+                // A command needing your OK is shown exactly as it would run; everything else in plain words.
+                var asked = cmd is RunCommand run ? $"Run this command: {(run.Script.Length > 600 ? run.Script[..600] + "…" : run.Script)}" : said;
+                var ask = new ConfirmRequest(request.Id, asked, decision.Reason, target, opts.ConfirmCountdown);
                 var ok = await owner._broker.ConfirmAsync(ask, ct).ConfigureAwait(false);
                 waitMs = (int)waitWatch.ElapsedMilliseconds;
                 _userWait += waitWatch.Elapsed;
@@ -624,24 +627,19 @@ public sealed class AgentRunner(
 
             if (exec.Ok)
             {
+                if (cmd.Acts && cmd is not RunCommand) _actedOnScreen = true;
                 Publish(step with { State = StepState.Done, Timing = timing, Message = exec.Message });
                 _history.Add($"✓ {cmd.Line}{(exec.Message is { } m ? $" — {m}" : "")}");
                 return DispatchOutcome.Continue;
             }
 
-            // Background can't do this step, but Drive is allowed: offer to do just this one with the real mouse
-            // and keyboard (it goes ahead after a short countdown unless cancelled), then carry on in Background.
+            // Background can't do this step, but Drive is allowed: do just this one with the real mouse and keyboard
+            // (it already passed the safety check), then carry on in Background.
             if (exec.NeedsDrive && request.Mode == AgentMode.Background && opts.DriveHandoff
                 && request.Origin is RequestOrigin.User or RequestOrigin.Voice)
             {
-                Status(AgentStatus.WaitingForYou, "Use your mouse for this step?");
-                var handWatch = Stopwatch.StartNew();
-                var go = await owner._broker.ConfirmAsync(new ConfirmRequest(request.Id, $"Use your mouse for this step: {said}",
-                    exec.Message ?? "Background mode can't do this step", target, opts.HandoffCountdown, ProceedOnTimeout: true), ct).ConfigureAwait(false);
-                _userWait += handWatch.Elapsed;
-                if (go)
+                Status(AgentStatus.Working, "Using your mouse for this step");
                 {
-                    Status(AgentStatus.Working, said);
                     ExecResult driven;
                     try
                     {
@@ -691,7 +689,7 @@ public sealed class AgentRunner(
         }
 
         private GateContext GateContextFor(ScreenSnapshot snap) =>
-            new(request.Mode, request.Text, snap, opts.ConfirmationsEnabled);
+            new(request.Mode, request.Text, snap, opts.ConfirmationsEnabled, request.Origin);
 
         private void Publish(StepInfo step)
         {
