@@ -119,7 +119,6 @@ public sealed class Engine : IDisposable
             Monitor.Tolerance = s.Tolerance;
             if (Monitor.TalkShortcut != s.TalkShortcut) Monitor.SetTalkShortcut(s.TalkShortcut);
         };
-        Hub.Published += OnAgentEvent;
 
         // On-device speech: reuse the GPU picked last time, remember a new pick, and load the model
         // shortly after start so the first time you talk isn't slowed by it.
@@ -257,8 +256,6 @@ public sealed class Engine : IDisposable
         {
             try { History.Save(TaskRecord.From(request, provider, result, started)); } catch { /* history is a convenience */ }
         }
-        if (Settings.Current.SpeakReplies && result.Answer is { Length: > 0 } answer)
-            _ = Speaker.SpeakAsync(answer, Settings.Current.Voice, Settings.Current.SpeechRate);
         if (result.Trace is { } trace) Skyfall.App.App.Log($"task {result.Outcome}: {trace}");
         TaskCompleted?.Invoke(request, result);
         return result;
@@ -291,10 +288,14 @@ public sealed class Engine : IDisposable
         Speaker.Stop();
     }
 
-    private void OnAgentEvent(AgentEvent e)
+    /// <summary>
+    /// Speaks a reply out loud when spoken replies are on. Called by the shell right after the text is on
+    /// screen, so the voice never starts before the words appear.
+    /// </summary>
+    public void Speak(string text)
     {
-        if (e is Spoken s && Settings.Current.SpeakReplies && _runner.IsBusy)
-            _ = Speaker.SpeakAsync(s.Text, Settings.Current.Voice, Settings.Current.SpeechRate);
+        if (!Settings.Current.SpeakReplies || string.IsNullOrWhiteSpace(text)) return;
+        _ = Speaker.SpeakAsync(text, Settings.Current.Voice, Settings.Current.SpeechRate);
     }
 
     // ---- voice -----------------------------------------------------------------------
