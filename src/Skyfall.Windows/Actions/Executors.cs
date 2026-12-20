@@ -429,11 +429,11 @@ public sealed class DriveExecutor(ScreenSource screen, AppLauncher launcher, Inp
                 await input.ClickAsync(new ScreenPoint(c.X + c.Width / 2, c.Y + c.Height / 2), MouseButton.Left, 1, ct).ConfigureAwait(false);
                 input.Press(KeyChord.Parse("ctrl+a"));
                 await Task.Delay(40, ct).ConfigureAwait(false);
-                await input.TypeAsync(type.Text, ct).ConfigureAwait(false);
+                await input.EnterTextAsync(type.Text, ct).ConfigureAwait(false);
                 return ExecResult.Success("keyboard");
             }
             case TypeCommand type:
-                await input.TypeAsync(type.Text, ct).ConfigureAwait(false);
+                await input.EnterTextAsync(type.Text, ct).ConfigureAwait(false);
                 return ExecResult.Success("keyboard");
             case ElementPressCommand ep:
             {
