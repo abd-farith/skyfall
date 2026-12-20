@@ -360,6 +360,9 @@ public sealed class Engine : IDisposable
 
     private Task<string>? _interim;
 
+    /// <summary>The longest clip previewed when on-device speech runs on the processor.</summary>
+    private static readonly TimeSpan CpuPreviewLimit = TimeSpan.FromSeconds(12);
+
     /// <summary>
     /// The words said so far, while still listening, for showing them as you speak. On-device speech only
     /// (it never sends audio out just for a preview); null when there's nothing new to show or a preview is
@@ -371,6 +374,9 @@ public sealed class Engine : IDisposable
         if (SpeechEngineChoice().Engine is not ILocalSpeech local) return null;
         var clip = Microphone.Peek();
         if (clip is null || clip.Duration < TimeSpan.FromMilliseconds(800) || clip.Peak() < Skyfall.Core.Voice.AudioClip.SilencePeak) return null;
+        // On the processor, previewing a long clip takes long enough to hold up the final transcript (which waits
+        // for it), so previews stop there and the words shown so far stay until you let go.
+        if (local.Accelerator == "CPU" && clip.Duration > CpuPreviewLimit) return null;
         clip = clip.Louder();
         var task = Task.Run(() => local.TranscribeAsync(clip, Settings.Current.SpeechLanguage, CancellationToken.None));
         _interim = task;

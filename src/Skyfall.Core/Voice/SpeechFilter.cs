@@ -3,9 +3,10 @@ using System.Text.RegularExpressions;
 namespace Skyfall.Core.Voice;
 
 /// <summary>
-/// Whisper, given noise or near-silence, tends to invent the same few phrases ("Thank you.", "Thanks for
-/// watching!", a lone "you"). These are dropped so they never become a request. A real request that is
-/// only one of these words isn't a useful instruction anyway.
+/// Speech models, given noise or near-silence, tend to invent the same few things: Whisper writes stock
+/// phrases ("Thank you.", "Thanks for watching!", a lone "you"), Canary a few stray letters ("T T S F").
+/// These are dropped so they never become a request. A real request that is only one of these isn't a
+/// useful instruction anyway.
 /// </summary>
 public static partial class SpeechFilter
 {
@@ -36,7 +37,9 @@ public static partial class SpeechFilter
         if (TagOnly().IsMatch(text.Trim())) return true;
         // One word repeated ("you you you", "the the the").
         var words = t.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return words.Length >= 3 && words.Distinct().Count() == 1;
+        if (words.Length >= 3 && words.Distinct().Count() == 1) return true;
+        // Only stray single letters ("T T S F").
+        return words.Length >= 2 && words.All(w => w.Length == 1 && char.IsLetter(w[0]));
     }
 
     private static string Simplify(string text) =>

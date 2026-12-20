@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Skyfall.Core.Data;
 using Skyfall.Core.Voice;
 using Skyfall.Windows.Voice;
 using Xunit.Abstractions;
@@ -7,7 +8,8 @@ namespace Skyfall.Windows.Tests;
 
 /// <summary>
 /// End-to-end check of on-device speech recognition with a real model. Opt-in, because it downloads
-/// a large model the first time: set SKYFALL_SPEECH_TEST=1 (and optionally SKYFALL_SPEECH_MODEL=large-v3).
+/// a large model the first time: set SKYFALL_SPEECH_TEST=1, and optionally SKYFALL_SPEECH_MODEL to a model id
+/// (large-v3-turbo, large-v3, parakeet:v3, canary:180m-flash; default: the recommended model).
 /// </summary>
 [Collection("desktop")]
 public sealed class SpeechModelTests(ITestOutputHelper output)
@@ -15,7 +17,7 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
     private const string Sentence = "Open the downloads folder and search for the quarterly report from Priya.";
 
     [Fact]
-    public async Task Large_v3_model_downloads_and_transcribes_speech()
+    public async Task Model_downloads_and_transcribes_speech()
     {
         if (Environment.GetEnvironmentVariable("SKYFALL_SPEECH_TEST") != "1")
         {
@@ -43,6 +45,7 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
         run.Stop();
 
         output.WriteLine($"Model: {model.Name} on {whisper.Accelerator}");
+        using (var self = Process.GetCurrentProcess()) output.WriteLine($"Test process working set with the model loaded: {self.WorkingSet64 / 1_000_000} MB");
         output.WriteLine($"Load: {load.Elapsed.TotalSeconds:0.0} s · transcribe {clip.Duration.TotalSeconds:0.0} s of speech: {run.Elapsed.TotalSeconds:0.00} s");
         output.WriteLine($"Heard: {text}");
 
@@ -136,15 +139,180 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
             if (clip.Peak() < AudioClip.SilencePeak) { output.WriteLine($"{name}: dropped as silence"); continue; }
             var raw = (await whisper.TranscribeAsync(clip.Louder(), "auto", CancellationToken.None)).Trim();
             var kept = SpeechFilter.IsLikelyNoise(raw) ? "" : raw;
-            output.WriteLine($"{name}: whisper said \"{raw}\" -> kept \"{kept}\"");
+            output.WriteLine($"{name}: {model.Name} said \"{raw}\" -> kept \"{kept}\"");
             if (kept.Length > 0) failures.Add($"{name}: \"{kept}\"");
         }
         Assert.True(failures.Count == 0, "Noise became words: " + string.Join("; ", failures));
     }
 
-    /// <summary>SKYFALL_SPEECH_MODEL (a model id such as large-v3), or the default download.</summary>
+    [Fact]
+    public async Task Long_clips_are_transcribed_from_start_to_end()
+    {
+        if (Environment.GetEnvironmentVariable("SKYFALL_SPEECH_TEST") != "1")
+        {
+            output.WriteLine("Skipped: set SKYFALL_SPEECH_TEST=1 to run.");
+            return;
+        }
+        var model = ChosenModel();
+        if (!LocalSpeech.IsInstalled(model))
+        {
+            output.WriteLine($"Skipped: {model.Name} isn't downloaded.");
+            return;
+        }
+        using var engine = LocalSpeech.TryLoad(model.Id)!;
+        await engine.WarmUpAsync();
+
+        // About 10, 30 and 90 seconds of speech: the times show what a preview of that much speech costs.
+        var sentences = new[]
+        {
+            "Open the downloads folder and search for the quarterly report from Priya.",
+            "Then copy the summary table into a new email to the finance team.",
+            "Check that the totals match last month and flag anything that looks wrong.",
+            "After that, schedule a meeting with Daniel for Thursday afternoon.",
+            "Remind me to call the bank about the mortgage paperwork tomorrow morning.",
+            "Finally, close every window except the browser and turn on dark mode.",
+        };
+        foreach (var count in new[] { 1, 3, 9 })
+        {
+            var text = string.Join(" ", Enumerable.Range(0, count * 2).Select(i => sentences[i % sentences.Length]));
+            var clip = await SpeakAsync(text);
+            var run = Stopwatch.StartNew();
+            var heard = await engine.TranscribeAsync(clip, "auto", CancellationToken.None);
+            run.Stop();
+            output.WriteLine($"{clip.Duration.TotalSeconds:0} s of speech on {engine.Accelerator}: {run.Elapsed.TotalSeconds:0.00} s");
+            var first = Normalize(sentences[0]).Split(' ');
+            var last = Normalize(sentences[(count * 2 - 1) % sentences.Length]).Split(' ');
+            var tail = Normalize(heard);
+            tail = tail[Math.Max(0, tail.Length - 120)..];
+            output.WriteLine($"  heard {heard.Length} characters: …{heard[Math.Max(0, heard.Length - 100)..]}");
+            Assert.True(first.Count(w => Normalize(heard).Contains(w, StringComparison.Ordinal)) >= first.Length - 2, $"The start is missing: {heard}");
+            Assert.True(last.Count(w => tail.Contains(w, StringComparison.Ordinal)) >= last.Length - 3, $"The end is missing: {heard}");
+        }
+    }
+
+    [Fact]
+    public async Task Canary_transcribes_the_language_that_is_set()
+    {
+        if (Environment.GetEnvironmentVariable("SKYFALL_SPEECH_TEST") != "1")
+        {
+            output.WriteLine("Skipped: set SKYFALL_SPEECH_TEST=1 to run.");
+            return;
+        }
+        if (!LocalSpeech.IsInstalled(SpeechModels.Canary))
+        {
+            output.WriteLine("Skipped: Canary isn't downloaded.");
+            return;
+        }
+        var voice = global::Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices
+            .FirstOrDefault(v => v.Language.StartsWith("de", StringComparison.OrdinalIgnoreCase)
+                                 || v.Language.StartsWith("fr", StringComparison.OrdinalIgnoreCase)
+                                 || v.Language.StartsWith("es", StringComparison.OrdinalIgnoreCase));
+        if (voice is null)
+        {
+            output.WriteLine("Skipped: no German, French or Spanish Windows voice is installed.");
+            return;
+        }
+        var language = voice.Language[..2].ToLowerInvariant();
+        var sentence = language switch
+        {
+            "de" => "Öffne den Ordner Downloads und suche den Quartalsbericht.",
+            "fr" => "Ouvre le dossier des téléchargements et cherche le rapport trimestriel.",
+            _ => "Abre la carpeta de descargas y busca el informe trimestral.",
+        };
+        var clip = await SpeakAsync(sentence, voice);
+        using var canary = LocalSpeech.TryLoad(SpeechModels.Canary.Id)!;
+        var english = await canary.TranscribeAsync(clip, "en", CancellationToken.None);
+        var native = await canary.TranscribeAsync(clip, language, CancellationToken.None);
+        output.WriteLine($"{voice.DisplayName} ({voice.Language}). As en: {english} · as {language}: {native}");
+        var words = Normalize(sentence).Split(' ');
+        var heard = Normalize(native);
+        Assert.True(words.Count(w => heard.Contains(w, StringComparison.Ordinal)) >= words.Length - 3, $"Heard: {native}");
+    }
+
+    [Fact]
+    public async Task Canary_switches_to_the_language_that_is_set()
+    {
+        if (Environment.GetEnvironmentVariable("SKYFALL_SPEECH_TEST") != "1")
+        {
+            output.WriteLine("Skipped: set SKYFALL_SPEECH_TEST=1 to run.");
+            return;
+        }
+        if (!LocalSpeech.IsInstalled(SpeechModels.Canary))
+        {
+            output.WriteLine("Skipped: Canary isn't downloaded.");
+            return;
+        }
+        // The German sample that ships with the model, from the same pinned revision.
+        var url = SpeechModels.Canary.Files[0].Url.Replace("encoder.int8.onnx", "test_wavs/de.wav");
+        var wav = await Skyfall.Core.Providers.Http.Client.GetByteArrayAsync(url);
+        Assert.Equal("36d3c4845b9808a1656a2a2e92d884590e2db94389e6fe559643291ae0cd3710", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(wav)));
+        var clip = FromWav(wav);
+
+        using var canary = LocalSpeech.TryLoad(SpeechModels.Canary.Id)!;
+        await canary.WarmUpAsync(); // loads with "auto", which is English on this PC unless Windows is German
+        var english = await canary.TranscribeAsync(clip, "en", CancellationToken.None);
+        var german = await canary.TranscribeAsync(clip, "de", CancellationToken.None);
+        var again = await canary.TranscribeAsync(clip, "en", CancellationToken.None);
+        output.WriteLine($"As en: {english}");
+        output.WriteLine($"As de: {german}");
+        output.WriteLine($"As en again: {again}");
+        Assert.NotEqual(english, german);
+        Assert.Equal(english, again);
+        Assert.Contains(german.Split(' ', StringSplitOptions.RemoveEmptyEntries), w => Normalize(w) is "und" or "die" or "der" or "das" or "ist" or "nicht" or "ich" or "sie" or "es" or "wir");
+    }
+
+    [Theory]
+    [InlineData(true)]  // through the folder's short 8.3 name
+    [InlineData(false)] // a drive without short names: a plain error, never a crash
+    public async Task Models_load_from_a_folder_with_accented_letters(bool shortPaths)
+    {
+        if (Environment.GetEnvironmentVariable("SKYFALL_SPEECH_TEST") != "1")
+        {
+            output.WriteLine("Skipped: set SKYFALL_SPEECH_TEST=1 to run.");
+            return;
+        }
+        var model = SpeechModels.Canary; // the smallest sherpa-onnx model
+        if (!LocalSpeech.IsInstalled(model))
+        {
+            output.WriteLine("Skipped: Canary isn't downloaded.");
+            return;
+        }
+        var sources = model.Files.Select(f => LocalSpeech.PathFor(model, f)).ToList();
+        var root = SkyfallPaths.Root;
+        var temp = Path.Combine(Path.GetTempPath(), "Skyfall Zoë Ünïcødé ✓");
+        try
+        {
+            SkyfallPaths.Root = temp;
+            LocalSherpa.UseShortPaths = shortPaths;
+            foreach (var (f, source) in model.Files.Zip(sources))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(LocalSpeech.PathFor(model, f))!);
+                File.Copy(source, LocalSpeech.PathFor(model, f), overwrite: true);
+            }
+            output.WriteLine($"Model folder: {Path.GetDirectoryName(LocalSpeech.PathFor(model, model.Files[0]))}");
+            using var engine = LocalSpeech.TryLoad(model.Id)!;
+            var clip = await SpeakAsync(Sentence);
+            if (!shortPaths)
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => engine.TranscribeAsync(clip, "en", CancellationToken.None));
+                output.WriteLine($"Without short names: {error.Message}");
+                return;
+            }
+            var text = await engine.TranscribeAsync(clip, "en", CancellationToken.None);
+            output.WriteLine($"Heard: {text}");
+            Assert.Contains("downloads", text, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            SkyfallPaths.Root = root;
+            LocalSherpa.UseShortPaths = true;
+            try { Directory.Delete(temp, recursive: true); } catch { /* still loaded */ }
+        }
+    }
+
+    /// <summary>SKYFALL_SPEECH_MODEL (a model id such as large-v3 or parakeet:v3), or the recommended model.</summary>
     private static SpeechModel ChosenModel() =>
-        SpeechModels.Find(Environment.GetEnvironmentVariable("SKYFALL_SPEECH_MODEL")) ?? SpeechModels.Default;
+        SpeechModels.Find(Environment.GetEnvironmentVariable("SKYFALL_SPEECH_MODEL")) ?? SpeechModels.Recommended("auto");
 
     private static AudioClip Scale(AudioClip clip, double gain)
     {
@@ -162,14 +330,20 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
         new string(s.ToLowerInvariant().Where(c => char.IsLetterOrDigit(c) || c == ' ').ToArray());
 
     /// <summary>Speaks the sentence with a Windows voice and converts it to 16 kHz mono PCM, as the microphone would.</summary>
-    internal static async Task<AudioClip> SpeakAsync(string text)
+    internal static async Task<AudioClip> SpeakAsync(string text, global::Windows.Media.SpeechSynthesis.VoiceInformation? voice = null)
     {
         using var synth = new global::Windows.Media.SpeechSynthesis.SpeechSynthesizer();
+        if (voice is not null) synth.Voice = voice;
         using var stream = await synth.SynthesizeTextToStreamAsync(text);
         using var net = stream.AsStreamForRead();
         using var ms = new MemoryStream();
         await net.CopyToAsync(ms);
-        var wav = ms.ToArray();
+        return FromWav(ms.ToArray());
+    }
+
+    /// <summary>A 16-bit WAV file as 16 kHz mono PCM, as the microphone would give it.</summary>
+    private static AudioClip FromWav(byte[] wav)
+    {
 
         // Minimal WAV reader: find "fmt " and "data".
         int channels = 1, rate = 16000, bits = 16, dataStart = 0, dataLen = 0;

@@ -73,7 +73,7 @@ Download **[Skyfall-Setup.exe](https://github.com/abd-farith/skyfall/releases/la
 The first launch opens a two-step setup:
 
 1. **Pick a model.** Paste a key (Skyfall checks it with one tiny request before saving it), use a local model, or choose the offline demo.
-2. **Talk or type.** How the shortcut works, and a button to download Whisper Large v3 Turbo (1.6 GB), the free on-device speech model. It downloads in the background.
+2. **Talk or type.** How the shortcut works, and a button to download the free on-device speech model: NVIDIA Parakeet v3 (671 MB) when your language is one of its 25 European languages, otherwise Whisper Large v3 Turbo (1.6 GB). It downloads in the background.
 
 What goes to the model company is shown in the bar the first time a request needs it, with one **I agree** button (once per company). Which screen or app Skyfall may see is in Settings › Privacy.
 
@@ -90,7 +90,7 @@ To build it yourself instead, see [Build from source](#build-from-source).
 - **Where it goes.** Setup installs Skyfall for your Windows account only, in `%LOCALAPPDATA%\SkyfallApp`, and adds it to the Start menu. It brings its own .NET runtime, so nothing else is needed. Turn on **Settings › General › Start with Windows** to have it wait in the tray from sign-in.
 - **Updates.** Skyfall checks the [Releases page](https://github.com/abd-farith/skyfall/releases) a minute after it starts and then twice a day, and downloads a new version quietly in the background. Updates are usually small, since only the changed parts are downloaded. When one is ready, the tray menu shows **Restart to update to X**; otherwise it installs the next time Skyfall starts. There are no update windows. Builds you make from source never check.
 - **Uninstalling.** Use **Windows Settings › Apps › Installed apps › Skyfall › Uninstall**. This removes the program but keeps your settings, history and downloaded speech models in `%LOCALAPPDATA%\Skyfall`, and your API keys in Windows Credential Manager (`Skyfall:<KEY_NAME>`), in case you reinstall. To remove those too, delete that folder and those Credential Manager entries.
-- **Why 260 MB?** Most of it is on-device speech: the graphics-card versions of whisper.cpp for NVIDIA (CUDA) and for any GPU (Vulkan). The speech model itself (up to 1.6 GB) is downloaded only if you choose on-device speech.
+- **Why 275 MB?** Most of it is on-device speech: the graphics-card versions of whisper.cpp for NVIDIA (CUDA) and for any GPU (Vulkan), plus sherpa-onnx and ONNX Runtime (about 24 MB) for NVIDIA's Parakeet and Canary. The speech model itself (207 MB to 3.1 GB) is downloaded only if you choose on-device speech.
 
 ## How it works
 
@@ -243,17 +243,21 @@ ollama pull qwen3-vl:8b
 - Voice is **off by default**; downloading a model in Settings › Voice (or choosing cloud speech) turns it on.
 - **Hold Ctrl+Alt+Space** anywhere, speak, and let go. The microphone is open only while you hold it (clips up to 2 minutes).
 - **Speech-to-text, your choice:**
-  - **On this PC**: OpenAI's Whisper large-v3 family, run by whisper.cpp. Free, offline, private, 99 languages. Choose in **Settings › Voice**:
+  - **On this PC**: free, offline and private. Choose in **Settings › Voice**:
 
-    | Model | Download | Notes |
-    |---|---|---|
-    | Whisper Large v3 Turbo (default) | 1.6 GB | nearly as accurate as Large v3, several times faster |
-    | Whisper Large v3 | 3.1 GB | the most accurate; best with a graphics card |
+    | Model | Download | Languages | Notes |
+    |---|---|---|---|
+    | NVIDIA Parakeet v3 (recommended) | 671 MB | 25 European | fast and accurate, with punctuation; runs on the processor |
+    | Whisper Large v3 Turbo | 1.6 GB | 99 | nearly as accurate as Large v3, several times faster; recommended when your language isn't one of Parakeet's |
+    | NVIDIA Canary 180M Flash | 207 MB | English, French, German, Spanish | the smallest; runs on the processor |
+    | Whisper Large v3 | 3.1 GB | 99 | the most accurate; best with a graphics card |
 
-    Each is downloaded once from a pinned revision of the official whisper.cpp model repository and verified by SHA-256; a paused download resumes where it stopped. It runs on your graphics card when it can: **CUDA** on NVIDIA cards when the [CUDA Toolkit](https://developer.nvidia.com/cuda-downloads) is installed, otherwise **Vulkan** (just the normal graphics driver, NVIDIA, AMD or Intel), otherwise the CPU. Settings › Voice shows which one is in use. The model loads while you're still holding the talk shortcut, so the first request isn't slowed by it.
+    Parakeet is recommended (and offered in setup) when your speech language, or else your Windows display language, is one of its 25: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish or Ukrainian. Otherwise Whisper Turbo is. Canary transcribes the **Language** below when it is `en`, `fr`, `de` or `es`; with `auto` (or another language) it uses your Windows display language when that is one of the four, otherwise English. Speech in one of the other three then comes out translated, so set the language if you switch between them.
+
+    Each model is downloaded once from a pinned revision of its official repository on Hugging Face (whisper.cpp for Whisper; the sherpa-onnx exports for NVIDIA's models) and verified by SHA-256; a paused download resumes where it stopped. Whisper runs on your graphics card when it can: **CUDA** on NVIDIA cards when the [CUDA Toolkit](https://developer.nvidia.com/cuda-downloads) is installed, otherwise **Vulkan** (just the normal graphics driver, NVIDIA, AMD or Intel), otherwise the CPU. Parakeet and Canary run on the processor through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (int8). Settings › Voice shows which one is in use. The model loads while you're still holding the talk shortcut, so the first request isn't slowed by it.
   - **Cloud**: OpenAI, Groq or Gemini, whichever key you have.
   - **Automatic** (default): on-device if downloaded, otherwise the first cloud key found.
-- **Language**: `auto`, or a code such as `en`, `es`, `fr`, `de`, `hi`.
+- **Language**: `auto`, or a code such as `en`, `es`, `fr`, `de`, `hi`. Whisper and Parakeet detect the language by themselves with `auto`; Canary uses it as described above.
 - Saying just **"stop"** (or "cancel", "para", "arrête", "stopp", "रुको") stops the running task.
 - **Spoken replies** (off by default) use Windows' built-in voices: offline and free. Esc stops them.
 
@@ -370,14 +374,14 @@ src/
     Safety/            safety gate, never-type rules, risk words, decision models
     Providers/         Anthropic (SDK), OpenAI, Gemini, chat-completions servers, demo
     Screen/            frames, elements, coordinate mapping
-    Voice/             speech-to-text clients and engine choice
+    Voice/             speech-to-text clients, engine choice, on-device model catalogue
     Data/              settings, history, memory, app notes
   Skyfall.Windows/     everything that touches Windows
     Screen/            capture, UI Automation reader, password masking
     Actions/           Background and Drive executors, app launcher
     Input/             SendInput driver, low-level hooks (Esc Esc, talk key, takeover)
     Platform/          windows and monitors, Credential Manager, foreground tracking
-    Voice/             WASAPI microphone, on-device Whisper, Windows speech output
+    Voice/             WASAPI microphone, on-device Whisper and sherpa-onnx (Parakeet, Canary), model downloads, Windows speech output
   Skyfall.App/         the WPF app
     Views/             command bar (Ambient), companion (steps and answers), drawings, Activity, approval card, settings, history, setup
     Services/          engine (wires it all together), shell (tray, voice, windows), view models
@@ -484,7 +488,7 @@ With that set, the model's screenshots include Skyfall's windows too, so use it 
 
 ## Acknowledgements
 
-Built with [WPF-UI](https://github.com/lepoco/wpfui), [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon), [FlaUI](https://github.com/FlaUI/FlaUI), [NAudio](https://github.com/naudio/NAudio), [Whisper.net](https://github.com/sandrohanea/whisper.net) (whisper.cpp), [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/) and the [Anthropic C# SDK](https://github.com/anthropics/anthropic-sdk-csharp).
+Built with [WPF-UI](https://github.com/lepoco/wpfui), [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon), [FlaUI](https://github.com/FlaUI/FlaUI), [NAudio](https://github.com/naudio/NAudio), [Whisper.net](https://github.com/sandrohanea/whisper.net) (whisper.cpp), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with [ONNX Runtime](https://onnxruntime.ai), NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) and [Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash) models (CC-BY-4.0), [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/) and the [Anthropic C# SDK](https://github.com/anthropics/anthropic-sdk-csharp).
 
 ## Contributing
 

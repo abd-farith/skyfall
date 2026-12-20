@@ -33,7 +33,8 @@ public static class LocalSpeech
 
     private static ILocalSpeech Create(SpeechModel m) => m.Kind switch
     {
-        _ => new LocalWhisper(m),
+        SpeechModelKind.Whisper => new LocalWhisper(m),
+        _ => new LocalSherpa(m),
     };
 
     /// <summary>

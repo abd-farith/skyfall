@@ -313,9 +313,9 @@ public sealed class SettingsWindow : FluentWindow
             Ui.Section("Turning speech into text"),
             Ui.Row("Speech recognition", choice.Engine is { } e ? $"Now: {e.Name}{(e.Company is { } c ? $" — your voice goes to {c}" : "")}" : choice.Problem,
                 Ui.Combo([("Automatic", SpeechEngine.Auto), ("On this PC only", SpeechEngine.OnThisPc), ("Cloud", SpeechEngine.Cloud), ("Off", SpeechEngine.Off)], S.Speech, v => { Save(s => s.Speech = v); Refresh(); })),
-            Ui.Caption("On-device models are free and private: your voice never leaves this PC. Each is downloaded once from the official whisper.cpp model repository on Hugging Face, checked by its SHA-256 fingerprint, and runs on your graphics card when it can."),
+            Ui.Caption("On-device models are free and private: your voice never leaves this PC. Each is downloaded once from a pinned revision of its official model repository on Hugging Face and checked by its SHA-256 fingerprint. Whisper runs on your graphics card when it can; NVIDIA's models run on the processor."),
             ModelList(),
-            Ui.Row("Language", "auto, or a code like en, es, fr, de, hi.", LanguageBox()),
+            Ui.Row("Language", "auto, or a code like en, es, fr, de, hi. Canary needs en, fr, de or es; auto uses your Windows language.", LanguageBox()),
             Ui.Row("Microphone", null, micCombo),
             Ui.Row("Check the level", null, Ui.Horizontal(test, level)),
             Ui.Section("Spoken replies"),
@@ -341,7 +341,7 @@ public sealed class SettingsWindow : FluentWindow
             var isActive = installed && active?.Id == m.Id;
 
             var title = Ui.Horizontal(Ui.Text(m.Name, strong: true));
-            if (m == SpeechModels.Default) title.Children.Add(Tag("Recommended"));
+            if (m == SpeechModels.Recommended(S.SpeechLanguage)) title.Children.Add(Tag("Recommended"));
             if (isActive) title.Children.Add(Tag("In use"));
             var body = Ui.Vertical(title, Ui.Caption($"{m.Blurb} {m.Size}."));
 

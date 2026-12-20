@@ -14,6 +14,8 @@ public class SpeechFilterTests
     [InlineData("[Music]")]
     [InlineData("(keyboard clicking)")]
     [InlineData("you you you you")]
+    [InlineData("T T S F")]       // what Canary made of key clicks in a real check
+    [InlineData("A. B.")]
     [InlineData("...")]
     [InlineData("")]
     public void Words_whisper_invents_from_noise_are_dropped(string text) => Assert.True(SpeechFilter.IsLikelyNoise(text));
@@ -23,5 +25,7 @@ public class SpeechFilterTests
     [InlineData("Thank you, now send the email to Priya")]
     [InlineData("open notepad")]
     [InlineData("stop")]
+    [InlineData("open tab 2")]
+    [InlineData("press a")]
     public void Real_requests_pass(string text) => Assert.False(SpeechFilter.IsLikelyNoise(text));
 }
