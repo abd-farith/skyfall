@@ -7,6 +7,8 @@
 <p align="center"><b>Say it or type it. Skyfall does it, in the app you're already using.</b></p>
 
 <p align="center">
+  <a href="https://github.com/abd-farith/skyfall/releases/latest"><img src="https://img.shields.io/github/v/release/abd-farith/skyfall?include_prereleases&label=download" alt="Latest release"></a>
+  <a href="https://github.com/abd-farith/skyfall/actions/workflows/ci.yml"><img src="https://github.com/abd-farith/skyfall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Windows-10%20(2004)%2B%20%7C%2011-0078D4?logo=windows" alt="Windows 10 2004+ and Windows 11">
   <img src="https://img.shields.io/badge/.NET-10%20LTS-512BD4?logo=dotnet" alt=".NET 10 LTS">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20Fluent-6366F1" alt="WPF with Fluent design">
@@ -42,6 +44,7 @@ It is a native Windows app written from scratch in C#/.NET. There is no Python r
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
 - [Roadmap](#roadmap)
+- [Contributing](#contributing)
 
 ---
 
@@ -482,6 +485,10 @@ With that set, the model's screenshots include Skyfall's windows too, so use it 
 ## Acknowledgements
 
 Built with [WPF-UI](https://github.com/lepoco/wpfui), [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon), [FlaUI](https://github.com/FlaUI/FlaUI), [NAudio](https://github.com/naudio/NAudio), [Whisper.net](https://github.com/sandrohanea/whisper.net) (whisper.cpp), [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/) and the [Anthropic C# SDK](https://github.com/anthropics/anthropic-sdk-csharp).
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
