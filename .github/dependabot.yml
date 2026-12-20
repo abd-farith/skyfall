@@ -5,6 +5,14 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # These ship parts of the .NET runtime. A new major version is built for the next .NET and
+      # breaks a net10.0 app at run time (System.Drawing.Common 11 broke the clipboard), so they
+      # move with the target framework, by hand.
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
     groups:
       # The Velopack library and the vpk tool must stay on the same version.
       velopack:
