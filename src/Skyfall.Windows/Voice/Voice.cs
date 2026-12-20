@@ -135,6 +135,9 @@ public sealed class Microphone : IDisposable
         return Math.Min(1, Math.Sqrt(sum / samples.Length) * 4);
     }
 
+    // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT: shared-mode WASAPI capture usually reports 32-bit float this way.
+    private static readonly Guid IeeeFloatSubFormat = new("00000003-0000-0010-8000-00aa00389b71");
+
     private static float[] ToMonoFloats(byte[] data, int count, WaveFormat f)
     {
         var channels = Math.Max(1, f.Channels);
@@ -142,7 +145,7 @@ public sealed class Microphone : IDisposable
         var frames = count / (bytesPerSample * channels);
         var mono = new float[frames];
         var isFloat = f.Encoding == WaveFormatEncoding.IeeeFloat
-                      || (f is WaveFormatExtensible ext && ext.SubFormat == NAudio.Dmo.AudioMediaSubtypes.MEDIASUBTYPE_IEEE_FLOAT);
+                      || (f is WaveFormatExtensible ext && ext.SubFormat == IeeeFloatSubFormat);
         for (var i = 0; i < frames; i++)
         {
             float sum = 0;
