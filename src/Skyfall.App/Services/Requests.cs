@@ -68,7 +68,7 @@ public sealed class Requests(Engine engine)
         var scope = engine.Settings.Current.Share == Skyfall.Core.Data.ShareScope.OneApp
             ? $"the windows of {engine.Settings.Current.SharedApp ?? "the app you picked"}"
             : "a screenshot";
-        return $"To do this, Skyfall sends {scope}, the app's controls and your request (and your voice, if you talk) to {string.Join(" and ", companies)} while it works. Password fields are hidden; nothing is sent while it's idle.";
+        return $"To do this, Skyfall sends {scope}, the app's controls and your request (and your voice, if you talk{(engine.ReplyVoiceCompany() is { } r && companies.Contains(r) ? ", and the replies it reads aloud" : "")}) to {string.Join(" and ", companies)} while it works. Password fields are hidden; nothing is sent while it's idle.";
     }
 
     public void Agree(IReadOnlyList<string> companies) =>

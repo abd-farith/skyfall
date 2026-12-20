@@ -222,6 +222,7 @@ public sealed class Engine : IDisposable
         var list = Settings.RecipientsFor(Settings.Current).ToList();
         if (DeciderSpec()?.Vendor.Company is { } d && !list.Contains(d)) list.Add(d);
         if (SpeechEngineChoice().Engine?.Company is { } v && !list.Contains(v)) list.Add(v);
+        if (ReplyVoiceCompany() is { } r && !list.Contains(r)) list.Add(r);
         return list;
     }
 
@@ -292,11 +293,40 @@ public sealed class Engine : IDisposable
     /// Speaks a reply out loud when spoken replies are on. Called by the shell right after the text is on
     /// screen, so the voice never starts before the words appear.
     /// </summary>
-    public void Speak(string text)
+    public void Speak(string text) => Speak(text, evenIfOff: false);
+
+    /// <summary>Speaks with the chosen voice; <paramref name="evenIfOff"/> for "Play a sample" in Settings.</summary>
+    public void Speak(string text, bool evenIfOff)
     {
-        if (!Settings.Current.SpeakReplies || string.IsNullOrWhiteSpace(text)) return;
-        _ = Speaker.SpeakAsync(text, Settings.Current.Voice, Settings.Current.SpeechRate);
+        if ((!Settings.Current.SpeakReplies && !evenIfOff) || string.IsNullOrWhiteSpace(text)) return;
+        var pick = ReplyVoice();
+        if (pick.Problem is { } problem) Skyfall.App.App.Log($"spoken reply: {problem}");
+        var windows = new WindowsVoice(null);
+        var voice = pick.Voice.Engine == VoiceEngine.Windows
+            ? (ITextToSpeech)new WindowsVoice(pick.Voice.Name)
+            : new FallbackVoice(CloudVoice(pick.Voice), windows,
+                ex => Skyfall.App.App.Log($"spoken reply: {VoiceCatalogue.Label(pick.Voice)} failed, using Windows' voice: {Skyfall.Core.Providers.Http.Scrub(ex.Message)}"));
+        _ = Speaker.SpeakAsync(text, voice, SpokenReply.Speed(Settings.Current.SpeechRate),
+            ex => Skyfall.App.App.Log($"spoken reply failed: {ex.Message}"));
     }
+
+    /// <summary>The voice replies are spoken with now, and why it fell back to Windows' voice, if it did.</summary>
+    public VoicePick ReplyVoice() => VoiceCatalogue.Pick(Settings.Current.Voice, Keys, Settings.HasConsent);
+
+    /// <summary>The company the chosen reply voice sends text to (when its key is saved and replies are spoken), for the consent bar.</summary>
+    public string? ReplyVoiceCompany()
+    {
+        if (!Settings.Current.SpeakReplies) return null;
+        var id = VoiceId.Parse(Settings.Current.Voice);
+        return VoiceCatalogue.CompanyOf(id) is { } c && VoiceCatalogue.Pick(Settings.Current.Voice, Keys, _ => true).Company == c ? c : null;
+    }
+
+    private ITextToSpeech CloudVoice(VoiceId id) => id.Engine switch
+    {
+        VoiceEngine.Gemini => new GeminiVoice(id.Name!, Keys),
+        VoiceEngine.Groq => new GroqVoice(id.Name!, Keys),
+        _ => new WindowsVoice(null),
+    };
 
     // ---- voice -----------------------------------------------------------------------
 
