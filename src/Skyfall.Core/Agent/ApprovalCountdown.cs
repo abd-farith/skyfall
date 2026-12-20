@@ -3,14 +3,12 @@ namespace Skyfall.Core.Agent;
 public enum ApprovalAnswer { Pending, Yes, No }
 
 /// <summary>
-/// The clock behind an approval pill. Hovering pauses it. When it runs out, a go-ahead step
-/// (<see cref="ConfirmRequest.ProceedOnTimeout"/>) is a yes and a critical step is a no.
-/// Cancel, Esc, Stop and closing are always a no; only the user's click or the clock gives a yes.
+/// The clock behind an approval pill. Hovering pauses it. Only the user's Allow is a yes: the clock running out,
+/// Don't allow, Esc, Stop and closing are all a no.
 /// </summary>
-public sealed class ApprovalCountdown(TimeSpan total, bool proceedOnTimeout)
+public sealed class ApprovalCountdown(TimeSpan total)
 {
     public TimeSpan Remaining { get; private set; } = total < TimeSpan.Zero ? TimeSpan.Zero : total;
-    public bool ProceedOnTimeout { get; } = proceedOnTimeout;
     public bool Paused { get; private set; }
     public ApprovalAnswer Answer { get; private set; }
 
@@ -26,12 +24,12 @@ public sealed class ApprovalCountdown(TimeSpan total, bool proceedOnTimeout)
         if (Remaining <= TimeSpan.Zero)
         {
             Remaining = TimeSpan.Zero;
-            Answer = ProceedOnTimeout ? ApprovalAnswer.Yes : ApprovalAnswer.No;
+            Answer = ApprovalAnswer.No;
         }
         return Answer;
     }
 
-    /// <summary>The user answered (Allow / Now, or Cancel / Don't allow / Esc). The first answer wins.</summary>
+    /// <summary>The user answered (Allow, or Don't allow / Esc). The first answer wins.</summary>
     public ApprovalAnswer Decide(bool yes)
     {
         if (Answer == ApprovalAnswer.Pending) Answer = yes ? ApprovalAnswer.Yes : ApprovalAnswer.No;

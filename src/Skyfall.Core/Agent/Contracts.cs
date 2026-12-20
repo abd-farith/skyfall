@@ -143,21 +143,17 @@ public interface IExecutor
 }
 
 /// <summary>
-/// One approval. With <see cref="ProceedOnTimeout"/> the step goes ahead when <see cref="Countdown"/> ends unless
-/// the user cancels; without it (critical steps) it waits for an explicit Allow and the end of the countdown means no.
+/// One approval, for a destructive or sensitive step only: it waits for an explicit Allow, and the end of
+/// <see cref="Countdown"/> means no.
 /// </summary>
 public sealed record ConfirmRequest(
     Guid TaskId,
     string Summary,
     string Reason,
     ScreenPoint? Target,
-    TimeSpan Countdown,
-    bool ProceedOnTimeout = false);
+    TimeSpan Countdown);
 
-/// <summary>
-/// Asks the user to approve one action. Cancelling, stopping or having no UI always means no; a countdown
-/// running out means yes only for a <see cref="ConfirmRequest.ProceedOnTimeout"/> request.
-/// </summary>
+/// <summary>Asks the user to approve one action. Cancelling, stopping, the countdown running out or having no UI all mean no.</summary>
 public interface IConfirmationBroker
 {
     Task<bool> ConfirmAsync(ConfirmRequest request, CancellationToken ct);

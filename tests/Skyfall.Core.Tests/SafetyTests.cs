@@ -84,32 +84,30 @@ public class SafetyTests
     }
 
     [Fact]
-    public void Held_modifier_turns_a_key_into_a_close_chord()
+    public void Held_modifier_turns_a_key_into_a_delete_chord()
     {
         var gate = Gate();
         var ctx = Fake.Ctx(AgentMode.Drive);
         var order = new GateOrderState();
-        gate.CheckInOrder(Fake.Cmd("hold alt"), GateDecision.Allow("t"), ctx, order);
-        var f4 = Fake.Cmd("press f4");
-        var d = gate.CheckInOrder(f4, gate.AssessAsync(f4, ctx, default).Result, ctx, order);
+        gate.CheckInOrder(Fake.Cmd("hold shift"), GateDecision.Allow("t"), ctx, order);
+        var del = Fake.Cmd("press delete");
+        var d = gate.CheckInOrder(del, gate.AssessAsync(del, ctx, default).Result, ctx, order);
         Assert.Equal(Verdict.Confirm, d.Verdict);
-        Assert.True(d.AlwaysAsk);
+        Assert.True(d.Critical);
     }
 
     [Theory]
     [InlineData("press alt+f4")]
     [InlineData("press ctrl+w")]
     [InlineData("press ctrl+q")]
-    public void Closing_always_asks_even_with_confirmations_off(string line)
+    public void Closing_just_runs(string line)
     {
-        var d = Assess(line, Fake.Ctx(AgentMode.Drive, confirm: false));
-        Assert.Equal(Verdict.Confirm, d.Verdict);
+        Assert.Equal(Verdict.Allow, Assess(line, Fake.Ctx(AgentMode.Drive)).Verdict);
     }
 
     [Theory]
     [InlineData("press ctrl+enter")]
     [InlineData("press shift+delete")]
-    [InlineData("press win+r")]
     public void Risky_chords_ask(string line)
     {
         Assert.Equal(Verdict.Confirm, Assess(line, Fake.Ctx(AgentMode.Drive)).Verdict);
@@ -242,23 +240,29 @@ public class SafetyTests
     }
 
     [Fact]
-    public void Multiline_text_asks()
+    public void Multiline_text_somewhere_ordinary_just_runs()
     {
-        Assert.Equal(Verdict.Confirm, Assess("type \"line one\\nline two\"").Verdict);
+        Assert.Equal(Verdict.Allow, Assess("type \"line one\\nline two\"").Verdict);
     }
 
     [Fact]
-    public void High_decider_risk_asks_low_allows()
+    public void Plain_ui_steps_never_wait_for_the_decider()
     {
-        Assert.Equal(Verdict.Confirm, Assess("click 600 600", risk: 0.8).Verdict);
-        Assert.Equal(Verdict.Allow, Assess("click 600 600", risk: 0.2).Verdict);
+        Assert.Equal(Verdict.Allow, Assess("click 600 600", risk: 0.99).Verdict);
+    }
+
+    [Fact]
+    public void An_unfamiliar_command_asks_only_when_the_decider_sees_high_risk()
+    {
+        Assert.Equal(Verdict.Confirm, Assess("run \"Optimize-Thing -All\"", Fake.Ctx(AgentMode.Drive), risk: 0.8).Verdict);
+        Assert.Equal(Verdict.Allow, Assess("run \"Optimize-Thing -All\"", Fake.Ctx(AgentMode.Drive), risk: 0.2).Verdict);
     }
 
     [Fact]
     public void A_slow_decider_falls_back_to_heuristics()
     {
         var gate = new SafetyGate(new SlowDecider(), new HeuristicDecider(), new SafetyOptions { DeciderTimeout = TimeSpan.FromMilliseconds(50) });
-        var d = gate.AssessAsync(Fake.Cmd("click 600 600"), Fake.Ctx(), default).Result;
+        var d = gate.AssessAsync(Fake.Cmd("run \"Optimize-Thing -All\""), Fake.Ctx(AgentMode.Drive), default).Result;
         Assert.NotNull(d.Risk);
     }
 

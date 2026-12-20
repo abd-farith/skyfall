@@ -372,14 +372,10 @@ public sealed class InkWindow : Window
 }
 
 /// <summary>
-/// The approval pill, next to where the step will happen. Two kinds:
-/// <list type="bullet">
-/// <item>Go-ahead (ordinary risky steps): "Press “Search” in 8 s · Cancel · Now". The step goes ahead when the
-/// countdown ends unless you cancel.</item>
-/// <item>Critical (sending, deleting, paying, signing in, closing, passwords, risky commands): "Press “Send”? ·
-/// Allow · Don't allow". It never goes ahead by itself; the end of its countdown means no.</item>
-/// </list>
-/// Hovering pauses either countdown. Esc (wired by the shell) means Cancel. It never takes focus, there is no
+/// The approval pill, next to where the step will happen. Only destructive or sensitive steps ask (sending, paying,
+/// deleting, installs and system changes, passwords, signing in, risky dialogs, such commands shown in full):
+/// "Press “Send”? · Allow · Don't allow". It never goes ahead by itself; the end of its countdown means no.
+/// Hovering pauses the countdown. Esc (wired by the shell) means Cancel. It never takes focus, there is no
 /// Enter shortcut, and clicks in the first half second are ignored so a stray click can't approve.
 /// </summary>
 public sealed class ConfirmWindow : Window
@@ -403,7 +399,7 @@ public sealed class ConfirmWindow : Window
         _avoid = avoid;
         Title = "Skyfall asks";
         _target = request.Target;
-        _countdown = new ApprovalCountdown(request.Countdown, request.ProceedOnTimeout);
+        _countdown = new ApprovalCountdown(request.Countdown);
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -415,7 +411,7 @@ public sealed class ConfirmWindow : Window
         ResizeMode = ResizeMode.NoResize;
 
         _clockText = new TextBlock { Foreground = new SolidColorBrush(ThemeTokens.Night.TextMuted), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        Content = request.ProceedOnTimeout ? GoAheadPill(request) : CriticalPill(request);
+        Content = CriticalPill(request);
         UpdateClock();
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -443,8 +439,6 @@ public sealed class ConfirmWindow : Window
 
     public Task<bool> Result => _result.Task;
 
-    public bool ProceedOnTimeout => _countdown.ProceedOnTimeout;
-
     public void Start()
     {
         Show();
@@ -471,39 +465,9 @@ public sealed class ConfirmWindow : Window
     private void UpdateClock()
     {
         var s = _countdown.SecondsLeft;
-        if (_countdown.ProceedOnTimeout)
-            _clockText.Text = _countdown.Paused ? "paused" : $"in {s} s";
-        else
-            _clockText.Text = _countdown.Paused ? "Paused while you decide"
-                : s <= CriticalClockShownBelow ? $"No in {s} s" : "";
+        _clockText.Text = _countdown.Paused ? "Paused while you decide"
+            : s <= CriticalClockShownBelow ? $"No in {s} s" : "";
         _clockText.Visibility = _clockText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    // "Press “Search” in 8 s · Cancel · Now", one line. Why it's asking is on hover.
-    private UIElement GoAheadPill(ConfirmRequest request)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(InkWindow.Mark(ThemeTokens.Night.Starlight, 11));
-        row.Children.Add(new TextBlock
-        {
-            Text = request.Summary,
-            Foreground = new SolidColorBrush(ThemeTokens.Night.Text),
-            FontSize = 14,
-            MaxWidth = 320,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
-        });
-        _clockText.Margin = new Thickness(0, 0, 12, 0);
-        _clockText.MinWidth = 34;
-        row.Children.Add(_clockText);
-        var cancel = MakeButton("Cancel", Colors.Transparent, ThemeTokens.Night.Text, ThemeTokens.Night.Stroke);
-        var now = MakeButton("Now", ThemeTokens.Night.Starlight, ThemeTokens.Night.OnStarlight, null);
-        cancel.Click += (_, _) => Answer(false);
-        now.Click += (_, _) => Answer(true);
-        row.Children.Add(cancel);
-        row.Children.Add(now);
-        return PillBorder(row, ThemeTokens.Night.Stroke, new Thickness(14, 6, 6, 6), request.Reason);
     }
 
     // "Press “Send”? · Allow · Don't allow", with the reason underneath. Wraps, so a command is shown in full.

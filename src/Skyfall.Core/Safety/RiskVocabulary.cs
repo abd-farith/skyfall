@@ -11,7 +11,7 @@ public static partial class RiskVocabulary
     private static readonly string[] RiskStems =
     [
         // English
-        "send", "submit", "save$", "save as", "save changes", "delet", "remov", "erase", "wipe", "destroy", "discard", "trash", "purge",
+        "send", "submit", "save$", "save as", "save changes", "don't save", "dont save", "do not save", "delet", "remov", "erase", "wipe", "destroy", "discard", "trash", "purge",
         "guardar", "enregistrer", "speichern", "salva", "opslaan",
         "pay$", "pay now", "payment", "purchas", "buy$", "buy now", "checkout", "check out", "place order", "order now",
         "submit order", "transfer", "donat", "subscrib", "unsubscrib", "confirm", "publish", "post$", "tweet", "share$", "invite",
@@ -49,12 +49,16 @@ public static partial class RiskVocabulary
         "cancelar", "cerrar", "annuler", "fermer", "non", "abbrechen", "schließen", "nein", "annulla", "chiudi", "não",
     ];
 
-    /// <summary>What a risk word means. Every kind but <see cref="RiskKind.Commits"/> is critical.</summary>
+    /// <summary>
+    /// What a risk word means. Sending, deleting, spending, signing in and ending an account or subscription are
+    /// critical (they wait for an explicit Allow). Saving and ordinary commits ("Confirm", "Accept") just go: the
+    /// user wants to be asked only before destructive or sensitive actions.
+    /// </summary>
     public enum RiskKind { Sends, Deletes, Spends, SignsIn, Ends, Saves, Commits }
 
     private static readonly HashSet<string> SaveStems = ["save", "save as", "save changes", "guardar", "enregistrer", "speichern", "salva", "opslaan"];
 
-    // Stems that commit something but can usually be walked back: these go ahead after a countdown.
+    // Stems that commit something but can usually be walked back: these just go.
     // Inside a dialog about a critical word they are critical anyway (see SafetyGate).
     private static readonly HashSet<string> CommitStems = ["confirm", "approv", "accept", "agree", "confirmar", "valider", "bestätigen"];
 
@@ -68,6 +72,7 @@ public static partial class RiskVocabulary
     private static readonly HashSet<string> DeleteStems =
     [
         "delet", "remov", "erase", "wipe", "destroy", "discard", "trash", "purge", "uninstall", "format disk", "format drive",
+        "don't save", "dont save", "do not save", // throws away unsaved work
         "reset", "factory", "overwrite", "replace all", "empty trash", "empty recycle",
         "eliminar", "borrar", "suprimir", "excluir", "apagar", "supprimer", "effacer", "löschen", "loschen", "entfernen",
         "elimina", "cancella", "verwijderen", "हटाएं", "حذف", "削除", "删除", "удал",
@@ -90,8 +95,8 @@ public static partial class RiskVocabulary
         return RiskKind.Spends;
     }
 
-    /// <summary>True when the word means sending, saving, deleting, paying, signing in or closing something for good.</summary>
-    public static bool IsCritical(string stem) => KindOf(stem) != RiskKind.Commits;
+    /// <summary>True when the word means sending, deleting, paying, signing in or ending something for good.</summary>
+    public static bool IsCritical(string stem) => KindOf(stem) is not (RiskKind.Commits or RiskKind.Saves);
 
     /// <summary>True when any risk word in the text is critical ("Confirm and publish" is, though it starts with "Confirm").</summary>
     public static bool HasCriticalWord(string? text) => AllMatches(text, RiskStems).Any(IsCritical);
@@ -111,6 +116,9 @@ public static partial class RiskVocabulary
     public static bool HasRiskWord(string? text) => MatchesAny(text, RiskStems);
 
     public static string? FirstRiskWord(string? text) => FirstMatch(text, RiskStems);
+
+    /// <summary>The first critical risk word in the text, else the first risk word ("Don't save" → "don't save", not "save").</summary>
+    public static string? WorstRiskWord(string? text) => AllMatches(text, RiskStems).FirstOrDefault(IsCritical) ?? FirstRiskWord(text);
 
     public static bool HasSensitiveWord(string? text) => MatchesAny(text, SensitiveStems);
 
