@@ -1,0 +1,38 @@
+# Builds everything and runs the unit tests on every pull request and every push to main.
+# "Build and test" is a required check for merging into main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build Skyfall.slnx -c Release
+
+      # Unit tests only: Skyfall.Windows.Tests drive a real app and need an interactive desktop; run them locally.
+      - name: Unit tests
+        run: dotnet test tests\Skyfall.Core.Tests -c Release --no-build
