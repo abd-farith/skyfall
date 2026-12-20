@@ -109,7 +109,11 @@ public static class PromptBuilder
             """);
         sb.AppendLine(mode switch
         {
-            AgentMode.DryRun => "MODE: dry run. Nothing you write is executed yet; plan exactly as if it would be.",
+            AgentMode.DryRun => """
+                MODE: dry run. Nothing you write is executed, and the screen will not change. Write the whole plan in this
+                one turn: every command in order, exactly as if it would run, each step once, then done with a one-line
+                summary of what would happen. Don't wait to see results and don't repeat steps.
+                """,
             AgentMode.Background => """
                 MODE: background. You act inside the target app through accessibility while the user keeps working elsewhere.
                 You are pinned to that app for the whole task: you always see and act in it, even if the user switches apps.

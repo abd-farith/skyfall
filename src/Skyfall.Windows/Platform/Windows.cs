@@ -269,16 +269,22 @@ public sealed class ForegroundTracker : IDisposable
 
     public event Action<AppInfo?>? Changed;
 
+    /// <summary>
+    /// The taskbar, its hidden-icons flyout, the desktop, the task switcher, Start and Search: Windows itself,
+    /// not an app. Being there (say, after opening Skyfall from its tray icon) isn't working in another app.
+    /// </summary>
+    public static bool IsShellSurface(nint hwnd) => ClassName(hwnd) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+        or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland" or "Progman" or "WorkerW"
+        or "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow" or "ForegroundStaging" or "Windows.UI.Core.CoreWindow";
+
     private void OnForeground(nint hook, uint evt, nint hwnd, int idObject, int idChild, uint thread, uint time) => Consider(hwnd);
 
     private void Consider(nint hwnd)
     {
         if (hwnd == 0 || WindowFacts.IsOwn(hwnd)) return;
-        var cls = ClassName(hwnd);
         // The taskbar, desktop and task switcher are not apps to act in.
-        if (cls is "Shell_TrayWnd" or "Progman" or "WorkerW" or "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow"
-            or "ForegroundStaging" or "Windows.UI.Core.CoreWindow") return;
-        if (WindowTitle(hwnd).Length == 0 && cls != "CabinetWClass") return;
+        if (IsShellSurface(hwnd)) return;
+        if (WindowTitle(hwnd).Length == 0 && ClassName(hwnd) != "CabinetWClass") return;
         LastExternal = hwnd;
         Changed?.Invoke(WindowFacts.Describe(hwnd));
     }

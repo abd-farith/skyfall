@@ -97,8 +97,9 @@ public partial class CompanionWindow : Window
         }
         _state = state;
         _stateSince = Now;
+        // A result stays as long as an answer would (at least 20 seconds), so there's time to read it.
         _hideAt = state is CompanionState.Done or CompanionState.Error or CompanionState.Paused
-            ? Now + (state == CompanionState.Error ? 15 : 8)
+            ? Now + (string.IsNullOrWhiteSpace(label) ? (state == CompanionState.Error ? 15 : 8) : ReadingTime(label))
             : double.MaxValue;
         // An answer on screen outlasts the "done" that arrives with it.
         if (Now < _answerUntil) _hideAt = Math.Max(_hideAt, _answerUntil);
@@ -186,6 +187,118 @@ public partial class CompanionWindow : Window
         Show(text, italic: false);
     }
 
+    private IReadOnlyList<PlanStep> _plan = [];
+
+    /// <summary>Most plan steps shown at once; a longer plan shows a window around the current step.</summary>
+    private const int PlanRowsShown = 6;
+
+    /// <summary>
+    /// The plan, in the card: done steps ticked, the current one bright, the rest waiting. The current action
+    /// shows under it in smaller words. An empty plan (a one-step job) leaves just the action line.
+    /// </summary>
+    public void SetPlan(IReadOnlyList<PlanStep> steps)
+    {
+        if (Now < _answerUntil) return;
+        _plan = steps;
+        PlanList.Children.Clear();
+        if (steps.Count < 2)
+        {
+            PlanList.Visibility = Visibility.Collapsed;
+            StyleActionLine(plan: false);
+            UpdateCardVisibility();
+            return;
+        }
+        var current = steps.Select((st, i) => (st, i)).FirstOrDefault(x => !x.st.Done).i;
+        if (steps.All(st => st.Done)) current = steps.Count; // all ticked: nothing is "now"
+        var first = Math.Clamp(current - 2, 0, Math.Max(0, steps.Count - PlanRowsShown));
+        var last = Math.Min(steps.Count, first + PlanRowsShown);
+        if (first > 0) PlanList.Children.Add(MoreRow($"{first} done"));
+        for (var i = first; i < last; i++)
+            PlanList.Children.Add(PlanRow(steps[i].Text, steps[i].Done ? RowKind.Done : i == current ? RowKind.Now : RowKind.Next));
+        if (last < steps.Count) PlanList.Children.Add(MoreRow($"{steps.Count - last} more"));
+        PlanList.Visibility = Visibility.Visible;
+        StyleActionLine(plan: true);
+        UpdateCardVisibility();
+        if (_state == CompanionState.Hidden) SetState(CompanionState.Working);
+    }
+
+    private enum RowKind { Done, Now, Next }
+
+    private static UIElement PlanRow(string text, RowKind kind)
+    {
+        var row = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        FrameworkElement mark = kind switch
+        {
+            RowKind.Done => new Wpf.Ui.Controls.SymbolIcon
+            {
+                Symbol = Wpf.Ui.Controls.SymbolRegular.Checkmark16, FontSize = 12,
+                Foreground = new SolidColorBrush(ThemeTokens.Night.Good),
+            },
+            RowKind.Now => new Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(ThemeTokens.Night.Starlight) },
+            _ => new Ellipse { Width = 7, Height = 7, Stroke = new SolidColorBrush(ThemeTokens.Night.TextMuted), StrokeThickness = 1.2 },
+        };
+        mark.HorizontalAlignment = HorizontalAlignment.Left;
+        mark.VerticalAlignment = VerticalAlignment.Top;
+        mark.Margin = kind == RowKind.Done ? new Thickness(-1, 3, 0, 0) : new Thickness(1, 6, 0, 0);
+        var label = new TextBlock
+        {
+            Text = text.Length > 90 ? text[..90] + "\u2026" : text,
+            FontSize = 13,
+            LineHeight = 19,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 300,
+            Foreground = new SolidColorBrush(kind == RowKind.Now ? ThemeTokens.Night.Text : ThemeTokens.Night.TextMuted),
+            FontWeight = kind == RowKind.Now ? FontWeights.SemiBold : FontWeights.Normal,
+        };
+        Grid.SetColumn(label, 1);
+        row.Children.Add(mark);
+        row.Children.Add(label);
+        return row;
+    }
+
+    private static UIElement MoreRow(string text) => new TextBlock
+    {
+        Text = text, FontSize = 12, Margin = new Thickness(16, 0, 0, 1),
+        Foreground = new SolidColorBrush(ThemeTokens.Night.TextMuted),
+    };
+
+    // Under a plan the action line is the detail of the current step: smaller, indented, quieter.
+    private void StyleActionLine(bool plan)
+    {
+        LabelText.FontSize = plan ? 12 : 13;
+        LabelText.Margin = plan ? new Thickness(16, 2, 0, 0) : new Thickness(0);
+        LabelText.MaxWidth = plan ? 304 : 320; // indented, so narrower: it must never run past the card
+    }
+
+    private void ClearPlan()
+    {
+        _plan = [];
+        PlanList.Children.Clear();
+        PlanList.Visibility = Visibility.Collapsed;
+        StyleActionLine(plan: false);
+    }
+
+    /// <summary>Where the card is on screen (physical pixels), with the spark, or empty when nothing shows.</summary>
+    public Rect Bounds
+    {
+        get
+        {
+            if (!IsVisible || _state == CompanionState.Hidden || _suspended || _hwnd == 0) return Rect.Empty;
+            var scale = Win32Window.ScaleOfWindow(_hwnd);
+            var spark = new Rect(_x - 20 * scale, _y - 20 * scale, 40 * scale, 40 * scale);
+            if (Label.Visibility != Visibility.Visible) return spark;
+            var l = Canvas.GetLeft(Callout);
+            var t = Canvas.GetTop(Callout);
+            if (double.IsNaN(l) || double.IsNaN(t)) return spark;
+            var card = new Rect(_x + (l - AnchorX) * scale, _y + (t - AnchorY) * scale,
+                Callout.ActualWidth * scale, Callout.ActualHeight * scale);
+            spark.Union(card);
+            return spark;
+        }
+    }
+
     // One card beside the spark. Its text changes in place (heard words, steps, the answer);
     // it never disappears and comes back as a different card.
     private void Show(string text, bool italic, bool typing = false)
@@ -200,6 +313,7 @@ public partial class CompanionWindow : Window
 
     private void UpdateCardVisibility() =>
         Label.Visibility = LabelText.Visibility == Visibility.Visible || HeardText.Visibility == Visibility.Visible
+                           || PlanList.Visibility == Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>What the user said, shown on its own line at the top of the card while the steps change below it.</summary>
@@ -216,6 +330,9 @@ public partial class CompanionWindow : Window
     {
         if (_state == CompanionState.Hidden) SetState(CompanionState.Working);
         _landed = true;
+        // It perches just below and right of the spot, like a pointer, so the thing it points at stays readable.
+        var perch = 14 * (_hwnd == 0 ? 1 : Win32Window.ScaleOfWindow(_hwnd));
+        target = new ScreenPoint((int)(target.X + perch), (int)(target.Y + perch));
         var dx = target.X - _x;
         var dy = target.Y - _y;
         var dist = Math.Sqrt(dx * dx + dy * dy);
@@ -259,6 +376,7 @@ public partial class CompanionWindow : Window
         _state = CompanionState.Done;
         _stateSince = Now;
         ApplyLook();
+        ClearPlan(); // the answer takes the plan's place
         _typeFull = writtenElsewhere ? "" : (text.Length > 900 ? text[..900] + "\u2026" : text);
         _typeStart = Now;
         Show(_typeFull.Length > 0 ? _typeFull[..1] : "", italic: false, typing: true);
@@ -289,6 +407,7 @@ public partial class CompanionWindow : Window
         _textUntil = 0;
         HeardText.Text = "";
         HeardText.Visibility = Visibility.Collapsed;
+        ClearPlan();
         Show("", italic: false);
     }
 

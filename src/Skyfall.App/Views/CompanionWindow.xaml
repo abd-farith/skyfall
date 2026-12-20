@@ -58,6 +58,8 @@
                         <!-- What you said, kept while it works and when it answers. -->
                         <TextBlock x:Name="HeardText" Foreground="#AEB6CC" FontSize="13" FontStyle="Italic" LineHeight="19"
                                    TextWrapping="Wrap" MaxWidth="320" Visibility="Collapsed" />
+                        <!-- The plan: what's done, what it's doing now, what's next. -->
+                        <StackPanel x:Name="PlanList" Visibility="Collapsed" Margin="0,2,0,2" />
                         <TextBlock x:Name="LabelText" Foreground="#ECEFF7" FontSize="13" LineHeight="19" TextWrapping="Wrap" MaxWidth="320" />
                     </StackPanel>
                 </StackPanel>
