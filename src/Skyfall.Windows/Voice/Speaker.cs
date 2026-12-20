@@ -15,6 +15,22 @@ public sealed class Speaker : IDisposable
 {
     private readonly object _lock = new();
     private CancellationTokenSource? _current;
+    private long _quietSince;
+
+    /// <summary>
+    /// True while a reply is being made or played, and for a short moment after, while its sound may still
+    /// be in the room. Live mode doesn't listen then, so Skyfall never hears its own voice as you talking.
+    /// </summary>
+    public bool IsSpeaking
+    {
+        get
+        {
+            lock (_lock) return _current is not null || Environment.TickCount64 - _quietSince < EchoTailMs;
+        }
+    }
+
+    /// <summary>How long after a reply ends its sound can still reach the microphone.</summary>
+    public const int EchoTailMs = 700;
 
     /// <summary>The installed Windows voices, by display name.</summary>
     public static IReadOnlyList<string> Voices() => WindowsVoice.Installed();
@@ -48,7 +64,11 @@ public sealed class Speaker : IDisposable
         {
             lock (_lock)
             {
-                if (_current == cts) _current = null;
+                if (_current == cts)
+                {
+                    _current = null;
+                    _quietSince = Environment.TickCount64;
+                }
             }
             cts.Dispose();
         }
