@@ -94,7 +94,7 @@ public sealed class Speaker : IDisposable
 internal sealed class ReplyOutput : IDisposable
 {
     private static readonly WaveFormat Format = WaveFormat.CreateIeeeFloatWaveFormat(48000, 1);
-    private readonly BufferedWaveProvider _buffer = new(Format) { BufferDuration = TimeSpan.FromMinutes(10), ReadFully = true, DiscardOnBufferOverflow = true };
+    private readonly BufferedWaveProvider _buffer = new(Format, TimeSpan.FromMinutes(10)) { ReadFully = true, DiscardOnBufferOverflow = true };
     private WasapiOut? _out;
 
     /// <summary>
@@ -149,7 +149,7 @@ internal sealed class ReplyOutput : IDisposable
         var list = new List<float>((int)(reader.TotalTime.TotalSeconds * Format.SampleRate) + 1024);
         var chunk = new float[Format.SampleRate];
         int read;
-        while ((read = samples.Read(chunk, 0, chunk.Length)) > 0)
+        while ((read = samples.Read(chunk.AsSpan())) > 0)
             for (var i = 0; i < read; i++) list.Add(chunk[i]);
         return [.. list];
     }
