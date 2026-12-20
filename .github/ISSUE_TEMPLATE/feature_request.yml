@@ -1,0 +1,24 @@
+name: Idea or feature request
+description: Suggest something Skyfall could do better.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Skyfall aims to stay simple: talk or type, switch modes, a short answer near the pointer, and actions you can stop. Ideas that make it do more with fewer windows, words and clicks fit best.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The job or problem, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it working.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything you've tried instead?
