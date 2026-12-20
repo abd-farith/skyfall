@@ -233,6 +233,7 @@ public sealed class Shell : IDisposable
                 break;
             case Spoken sp:
                 _companion.Say(sp.Text);
+                if (_engine.IsBusy) _engine.Speak(sp.Text); // after the words are shown, never before
                 break;
             case InkRequested ink when _engine.Settings.Current.AllowDrawing:
                 _lastInk = InkFor(ink.Frame);
@@ -406,6 +407,7 @@ public sealed class Shell : IDisposable
             if (under) _engine.Monitor.WatchForUserInput = true;
             _answerUnderInk = under;
             _companion.Answer(answer, writtenElsewhere: under);
+            _engine.Speak(answer); // the answer is on screen now: the voice starts as it types out
             if (_verified) _companion.Landed();
             return;
         }
