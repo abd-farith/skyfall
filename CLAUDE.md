@@ -32,6 +32,7 @@ dotnet run --project tools\Skyfall.FixtureApp   # the test target app, by hand
 Useful environment variables when running the app:
 - `SKYFALL_SHOW_IN_CAPTURE=1`: Skyfall's windows are normally excluded from screen capture (so the model never sees them), which also hides them from screenshot tools. Set this for UI checks and screenshots; dev only.
 - `SKYFALL_THEME=light|dark`: force a theme instead of following Windows.
+- `SKYFALL_UPDATE_FEED=<folder or URL>`: an installed copy checks this Velopack feed instead of GitHub Releases (to test an update without publishing).
 
 To rerun first-run setup, delete `%LOCALAPPDATA%\Skyfall\settings.json`. User data lives in `%LOCALAPPDATA%\Skyfall` (settings, SQLite history, models, logs); API keys are in Windows Credential Manager as `Skyfall:<KEY_NAME>`, never in settings.
 
@@ -58,6 +59,18 @@ Approvals follow a "mixed" policy (the user's choice): a `GateDecision` that ask
 **AI tools (MCP):** `Services/McpHost.cs` hosts an MCP server in-process with the official C# SDK (`ModelContextProtocol.AspNetCore`). It runs streamable HTTP on 127.0.0.1 (`AiToolsPort`, default 47615) behind a bearer token kept as `Skyfall:MCP_TOKEN`. There is also a current-user named pipe for `Skyfall.exe --mcp-stdio` (handled in `App.xaml.cs` before the single-instance check). It is off until `AllowAiTools` is set (Settings › General) and starts and stops with that setting. Tool logic lives in `Core/Automation/AutomationBridge` (no SDK types, unit-tested). Every call becomes a `Requests.RunAutomationAsync` request with `RequestOrigin.Automation`, so it takes the single dispatch path. AI tools never get Drive (refused by name, and a missing mode while the user is in Drive falls back to Background), get one request at a time ("busy"), and send `act`/`point` as `TaskRequest.Lines`. Keep it that way: never give the bridge a way around `Requests`.
 
 Providers (`Core/Providers`): Anthropic via the official SDK, OpenAI/Gemini/OpenAI-compatible servers via HTTP, and an offline `DemoProvider` that needs no key.
+
+## Releases
+
+Installed copies come from [Velopack](https://velopack.io) (per-user, no admin, quiet updates). How it fits:
+
+- `build\pack.ps1 -Version X.Y.Z` publishes `src/Skyfall.App` self-contained for win-x64 and runs `vpk pack` into `artifacts\Releases` (`SkyfallApp-win-Setup.exe`, full/delta nupkgs, `releases.win.json`). `vpk` is pinned in `.config/dotnet-tools.json`; keep it on the same version as the `Velopack` package in `Skyfall.App.csproj`. A publish-only target (`SkyfallTrimNatives`) drops Whisper's Linux/x86/arm64 natives; CUDA and Vulkan stay (the user chose to keep CUDA).
+- The pack id is `SkyfallApp`, never `Skyfall`: Velopack installs to `%LOCALAPPDATA%\<packId>` and deletes that whole folder on uninstall, while `%LOCALAPPDATA%\Skyfall` is user data that must survive.
+- `App.Main` (App.xaml is a Page, `StartupObject` is set) runs `VelopackApp.Build().Run()` before WPF, except for `--mcp-stdio` (stdout is protocol only and a bridge launch must never restart into an update). A launch while Skyfall is already running (it only wakes that instance) sets `SetAutoApplyOnStartup(false)`, because Velopack would otherwise stop the running copy mid-task to install a waiting update. The uninstall hook removes the Run value via `Services/LoginItem`, which also points "Start with Windows" at the install's root launcher.
+- `Services/Updates.cs` checks the GitHub feed a minute after start and every 12 h, downloads quietly, and only shows the tray line "Restart to update to X"; otherwise Velopack applies it on the next start. No update windows, no setting. Builds from source (`!IsInstalled`) never check.
+- Cutting a release: push tag `vX.Y.Z` (`-beta.N` = pre-release). `.github/workflows/release.yml` runs the unit tests (not `Skyfall.Windows.Tests`, which need a desktop), downloads the previous release for a delta, packs, publishes with `vpk upload github`, then renames the installer asset to `Skyfall-Setup.exe` (the README links to `releases/latest/download/Skyfall-Setup.exe`). Builds are unsigned until a `SIGN_PARAMS` secret (signtool arguments) exists. Creating tags, releases or secrets is public: ask first.
+- The public repo is a single fresh commit (`publish` = `origin/main`); never push branches that carry the older history.
+- UIAccess (overlays above Start/Search) is deferred: it needs a trusted-signed exe under Program Files, which the per-user install can't give. Keep `uiAccess="false"` in `app.manifest`.
 
 ## UI conventions
 

@@ -17,7 +17,7 @@ Skyfall is a voice and screen assistant for Windows. You tell it what you want (
 
 It is a native Windows app written from scratch in C#/.NET. There is no Python runtime or local server to install, and no browser extension. One process holds the planner, the safety gate, the model clients, screen capture and input.
 
-> **Status: MVP preview.** Everything below is built and covered by tests, but it hasn't been used much on real machines yet. There's no installer yet; you build it from source (it takes about a minute). See [Roadmap](#roadmap) for what's next.
+> **Status: MVP preview.** Everything below is built and covered by tests, but it hasn't been used much on real machines yet. [Download it](https://github.com/abd-farith/skyfall/releases/latest/download/Skyfall-Setup.exe) and it keeps itself up to date. See [Roadmap](#roadmap) for what's next.
 
 ---
 
@@ -25,6 +25,7 @@ It is a native Windows app written from scratch in C#/.NET. There is no Python r
 
 - [Why Skyfall](#why-skyfall)
 - [Quick start](#quick-start)
+- [Installing and updating](#installing-and-updating)
 - [How it works](#how-it-works)
 - [Using Skyfall](#using-skyfall)
 - [The four modes](#the-four-modes)
@@ -58,36 +59,13 @@ It is a native Windows app written from scratch in C#/.NET. There is no Python r
 
 ## Quick start
 
-### 1. Install the .NET 10 SDK
+### 1. Download and install
 
-```powershell
-winget install Microsoft.DotNet.SDK.10
-```
+Download **[Skyfall-Setup.exe](https://github.com/abd-farith/skyfall/releases/latest/download/Skyfall-Setup.exe)** (about 260 MB) from the [latest release](https://github.com/abd-farith/skyfall/releases/latest) and run it. It installs just for you, needs no administrator rights and nothing else to install, and starts Skyfall when it's done.
 
-Open a new terminal afterwards so `dotnet` is on your PATH, then check it:
+> Builds aren't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Click **More info › Run anyway**.
 
-```powershell
-dotnet --version
-```
-
-### 2. Get the code and build
-
-```powershell
-cd D:\skyfall
-dotnet build Skyfall.slnx
-```
-
-### 3. Run it
-
-```powershell
-dotnet run --project src\Skyfall.App
-```
-
-Or start the built program directly:
-
-```powershell
-.\src\Skyfall.App\bin\Debug\net10.0-windows10.0.22621.0\Skyfall.exe
-```
+### 2. Pick a model
 
 The first launch opens a two-step setup:
 
@@ -96,9 +74,20 @@ The first launch opens a two-step setup:
 
 What goes to the model company is shown in the bar the first time a request needs it, with one **I agree** button (once per company). Which screen or app Skyfall may see is in Settings › Privacy.
 
+### 3. Hold Ctrl+Alt+Space
+
 After that Skyfall waits in the tray. **Hold Ctrl+Alt+Space**, say what you want and let go, or **tap Ctrl+Alt+Space** and type it. Press **Esc twice** to stop. If voice isn't set up yet, holding the shortcut (or the mic in the bar) offers to turn it on.
 
 > Only one Skyfall runs at a time. Launching it again opens the command bar at your pointer. Start it with `--background` to go straight to the tray.
+
+To build it yourself instead, see [Build from source](#build-from-source).
+
+## Installing and updating
+
+- **Where it goes.** Setup installs Skyfall for your Windows account only, in `%LOCALAPPDATA%\SkyfallApp`, and adds it to the Start menu. It brings its own .NET runtime, so nothing else is needed. Turn on **Settings › General › Start with Windows** to have it wait in the tray from sign-in.
+- **Updates.** Skyfall checks the [Releases page](https://github.com/abd-farith/skyfall/releases) a minute after it starts and then twice a day, and downloads a new version quietly in the background. Updates are usually small, since only the changed parts are downloaded. When one is ready, the tray menu shows **Restart to update to X**; otherwise it installs the next time Skyfall starts. There are no update windows. Builds you make from source never check.
+- **Uninstalling.** Use **Windows Settings › Apps › Installed apps › Skyfall › Uninstall**. This removes the program but keeps your settings, history and downloaded speech models in `%LOCALAPPDATA%\Skyfall`, and your API keys in Windows Credential Manager (`Skyfall:<KEY_NAME>`), in case you reinstall. To remove those too, delete that folder and those Credential Manager entries.
+- **Why 260 MB?** Most of it is on-device speech: the graphics-card versions of whisper.cpp for NVIDIA (CUDA) and for any GPU (Vulkan). The speech model itself (up to 1.6 GB) is downloaded only if you choose on-device speech.
 
 ## How it works
 
@@ -217,7 +206,7 @@ Everything not covered by a rule is judged by a small, fast **decision model** t
 
 Skyfall asks once before sending anything to a company, and asks again if you switch to a new one. Withdraw consent any time in **Settings › Privacy & memory**. With a local model and on-device speech, **nothing leaves the PC at all**.
 
-There is no telemetry. History, memory and logs stay in `%LOCALAPPDATA%\Skyfall`.
+There is no telemetry. History, memory and logs stay in `%LOCALAPPDATA%\Skyfall`. An installed Skyfall asks github.com whether there is a newer release (a plain download request, with nothing about you or your use).
 
 ## Models
 
@@ -400,13 +389,37 @@ Every command, whatever produced it (the planner, an instant command, a replay, 
 
 ## Building, testing and developing
 
+### Build from source
+
+Install the .NET 10 SDK, then open a new terminal so `dotnet` is on your PATH:
+
+```powershell
+winget install Microsoft.DotNet.SDK.10
+```
+
+Get the code, build and run it:
+
+```powershell
+git clone https://github.com/abd-farith/skyfall
+cd skyfall
+dotnet build Skyfall.slnx
+dotnet run --project src\Skyfall.App
+```
+
+Or start the built program directly: `.\src\Skyfall.App\bin\Debug\net10.0-windows10.0.22621.0\Skyfall.exe`.
+
+### Commands
+
 ```powershell
 dotnet build Skyfall.slnx                      # build everything
 dotnet test Skyfall.slnx                       # all tests
 dotnet test tests\Skyfall.Core.Tests           # unit tests only (offline, ~1 s)
 dotnet run --project src\Skyfall.App           # run the app
 dotnet run --project tools\Skyfall.FixtureApp  # open the test app by hand
+.\build\pack.ps1 -Version 0.1.0                # a release build and installer, in artifacts\Releases
 ```
+
+**Releases.** Pushing a version tag (`git tag v0.2.0` then `git push origin v0.2.0`; `v0.2.0-beta.1` makes a pre-release) runs [`.github/workflows/release.yml`](.github/workflows/release.yml): it runs the unit tests, builds with `build\pack.ps1` ([Velopack](https://velopack.io), self-contained win-x64), and publishes a GitHub Release with `Skyfall-Setup.exe` and the update feed that installed copies check. To try an update without publishing, pack two versions into one folder and start the installed copy with `$env:SKYFALL_UPDATE_FEED = "<that folder>"`.
 
 **Unit tests** (`Skyfall.Core.Tests`) run with no network, no screen and no input. They cover the parser, every instant command, every safety rule (including disguised commands), the planner loop on scripted models (ordering, refusals, approvals, stuck loops, stop, consent), and the stores.
 
@@ -428,7 +441,7 @@ With that set, the model's screenshots include Skyfall's windows too, so use it 
 
 | Problem | What to do |
 |---|---|
-| `dotnet` isn't recognized | Open a new terminal after installing the SDK, or use `"C:\Program Files\dotnet\dotnet.exe"`. |
+| `dotnet` isn't recognized (building from source) | Open a new terminal after installing the SDK, or use `"C:\Program Files\dotnet\dotnet.exe"`. |
 | The bar says there's **no key yet** | Click **Add key**. Quick commands like "scroll down" work without one. |
 | Holding the shortcut does nothing | Check **Settings › Check-up › Keyboard watcher**. Another app may own the shortcut; record a different one. |
 | "Windows is blocking the microphone" | Turn on *Settings › Privacy & security › Microphone › Let desktop apps access your microphone* (the Check-up page has a button for it). |
@@ -459,7 +472,8 @@ With that set, the model's screenshots include Skyfall's windows too, so use it 
 - Attach files and images to a request, or "use what's on the clipboard"
 - Step-through mode: approve or skip each step, and undo the last one where possible
 - Routines: save a finished task, edit its steps, and run it by voice, from the command bar or with its own shortcut
-- An installer with automatic updates (per-user, no admin), and signed builds
+- Code-signed builds, so SmartScreen doesn't warn
+- An optional "above everything" build whose drawings can also show over the Start menu and Search (needs a signed, machine-wide install)
 
 **Later**
 - Live mode: an always-listening realtime model that watches and acts while you talk, with barge-in
