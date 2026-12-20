@@ -206,7 +206,10 @@ public sealed class UiaReader : IDisposable
             var isPassword = Safe(() => e.Properties.IsPassword.ValueOrDefault);
             if (isPassword) flags |= ElementFlags.Password;
             if (Safe(() => e.Properties.HasKeyboardFocus.ValueOrDefault)) flags |= ElementFlags.Focused;
-            var readOnly = !e.FrameworkAutomationElement.TryGetPropertyValue<bool>(p.Value.IsReadOnly, out var ro) || ro;
+            var knowsReadOnly = e.FrameworkAutomationElement.TryGetPropertyValue<bool>(p.Value.IsReadOnly, out var ro);
+            // Rich text documents (Notepad, Word, editors) often don't offer the value pattern at all: that says
+            // nothing about whether you can type in them, so only an explicit "read-only" counts there.
+            var readOnly = type == ControlType.Document ? knowsReadOnly && ro : !knowsReadOnly || ro;
             if (type is ControlType.Edit or ControlType.Document || (type == ControlType.ComboBox && !readOnly))
             {
                 flags |= ElementFlags.TextInput;
