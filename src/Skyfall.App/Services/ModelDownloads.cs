@@ -1,4 +1,5 @@
 using System.Windows;
+using Skyfall.Core.Voice;
 using Skyfall.Windows.Voice;
 
 namespace Skyfall.App.Services;
@@ -12,7 +13,7 @@ public sealed class ModelDownloads(Engine engine)
 {
     public sealed class Job
     {
-        public required LocalWhisper.Model Model { get; init; }
+        public required SpeechModel Model { get; init; }
         public required CancellationTokenSource Cancel { get; init; }
         public double Progress { get; set; }
         public string? Error { get; set; }
@@ -21,19 +22,19 @@ public sealed class ModelDownloads(Engine engine)
     private readonly Dictionary<string, Job> _jobs = [];
 
     /// <summary>Raised on the UI thread whenever a download moves, finishes or fails.</summary>
-    public event Action<LocalWhisper.Model>? Changed;
+    public event Action<SpeechModel>? Changed;
 
-    public Job? Running(LocalWhisper.Model m) => _jobs.GetValueOrDefault(m.Id);
+    public Job? Running(SpeechModel m) => _jobs.GetValueOrDefault(m.Id);
 
-    public string? LastError(LocalWhisper.Model m) => _errors.GetValueOrDefault(m.Id);
+    public string? LastError(SpeechModel m) => _errors.GetValueOrDefault(m.Id);
 
     private readonly Dictionary<string, string> _errors = [];
 
-    public void Start(LocalWhisper.Model m)
+    public void Start(SpeechModel m)
     {
-        if (_jobs.ContainsKey(m.Id) || LocalWhisper.IsInstalled(m)) return;
+        if (_jobs.ContainsKey(m.Id) || LocalSpeech.IsInstalled(m)) return;
         _errors.Remove(m.Id);
-        var job = new Job { Model = m, Cancel = new CancellationTokenSource(), Progress = (double)LocalWhisper.PartialBytes(m) / m.Bytes };
+        var job = new Job { Model = m, Cancel = new CancellationTokenSource(), Progress = (double)LocalSpeech.PartialBytes(m) / m.Bytes };
         _jobs[m.Id] = job;
         Changed?.Invoke(m);
         var ui = Application.Current.Dispatcher;
@@ -46,7 +47,7 @@ public sealed class ModelDownloads(Engine engine)
         {
             try
             {
-                await LocalWhisper.DownloadAsync(m, progress, job.Cancel.Token);
+                await LocalSpeech.DownloadAsync(m, progress, job.Cancel.Token);
                 await ui.InvokeAsync(() => engine.UseLocalModel(m.Id));
             }
             catch (OperationCanceledException)
@@ -68,7 +69,7 @@ public sealed class ModelDownloads(Engine engine)
         });
     }
 
-    public void Pause(LocalWhisper.Model m)
+    public void Pause(SpeechModel m)
     {
         if (_jobs.TryGetValue(m.Id, out var job)) job.Cancel.Cancel();
     }

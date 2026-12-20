@@ -5,6 +5,7 @@ using H.NotifyIcon.Core;
 using Skyfall.App.Views;
 using Skyfall.Core.Agent;
 using Skyfall.Core.Screen;
+using Skyfall.Core.Voice;
 using Frame = Skyfall.Core.Screen.Frame;
 using Skyfall.Windows.Platform;
 using Skyfall.Windows.Voice;
@@ -533,8 +534,8 @@ public sealed class Shell : IDisposable
     /// <summary>Voice is off: offer to turn it on right here, downloading the on-device model if needed.</summary>
     private void OfferVoice()
     {
-        var model = LocalWhisper.Default;
-        var installed = LocalWhisper.Models.FirstOrDefault(LocalWhisper.IsInstalled);
+        var model = SpeechModels.Default;
+        var installed = SpeechModels.All.FirstOrDefault(LocalSpeech.IsInstalled);
         if (_engine.Downloads.Running(model) is { } job)
         {
             ShowBar($"Getting the speech model ready ({job.Progress:P0}). You can type meanwhile.");
@@ -542,7 +543,7 @@ public sealed class Shell : IDisposable
         }
         var message = installed is not null
             ? "Talk to Skyfall instead of typing: hold the shortcut, speak, let go."
-            : $"Talk to Skyfall instead of typing. {model.Name} runs on this PC ({model.Bytes / 1_000_000_000.0:0.#} GB download, nothing leaves your PC).";
+            : $"Talk to Skyfall instead of typing. {model.Name} runs on this PC ({model.Size} download, nothing leaves your PC).";
         ShowBar(message, "Turn on voice", () =>
         {
             if (installed is not null)
