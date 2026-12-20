@@ -60,8 +60,11 @@ public sealed class InkWindow : Window
 
     private double Len(int framePixels, Frame f) => framePixels * (double)f.Region.Width / f.Width / _scale;
 
+    private readonly List<Point> _stepSpots = [];
+
     public void Clear()
     {
+        _stepSpots.Clear();
         _typing?.Stop();
         _answer = null;
         _canvas.Children.Clear();
@@ -147,13 +150,14 @@ public sealed class InkWindow : Window
     }
 
     /// <summary>The screen areas (physical pixels) the current drawings cover, so the companion's card can keep clear of them.</summary>
-    public List<Rect> Occupied()
+    /// <param name="withAnswer">Count the answer card written under a drawing too (for the other surfaces to keep clear of it).</param>
+    public List<Rect> Occupied(bool withAnswer = false)
     {
         var list = new List<Rect>();
         if (!IsVisible) return list;
         foreach (UIElement child in _canvas.Children)
         {
-            if (child is not Visual v || child.Opacity < 0.05 || ReferenceEquals(child, _answer)) continue;
+            if (child is not Visual v || child.Opacity < 0.05 || (!withAnswer && ReferenceEquals(child, _answer))) continue;
             var local = VisualTreeHelper.GetDescendantBounds(v);
             if (local.IsEmpty) continue;
             var r = v.TransformToAncestor(_canvas).TransformBounds(local);
@@ -268,6 +272,9 @@ public sealed class InkWindow : Window
             case DrawCommand { Shape: DrawShape.Step } dc:
             {
                 var at = Local(frame.ToScreen(new PixelPoint(dc.Numbers[1], dc.Numbers[2])));
+                // Two steps at the same spot (click a line, then format it) sit side by side, not on top of each other.
+                while (_stepSpots.Any(p => Math.Abs(p.X - at.X) < 26 && Math.Abs(p.Y - at.Y) < 26)) at = new Point(at.X + 30, at.Y);
+                _stepSpots.Add(at);
                 var g = new Grid { Width = 28, Height = 28 };
                 g.Children.Add(new Ellipse { Fill = brush, Stroke = Brushes.White, StrokeThickness = 2 });
                 g.Children.Add(new TextBlock { Text = dc.Numbers[0].ToString(), Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
@@ -389,8 +396,11 @@ public sealed class ConfirmWindow : Window
     private readonly TextBlock _clockText;
     private readonly ScreenPoint? _target;
 
-    public ConfirmWindow(ConfirmRequest request)
+    private readonly Func<IReadOnlyList<Rect>>? _avoid;
+
+    public ConfirmWindow(ConfirmRequest request, Func<IReadOnlyList<Rect>>? avoid = null)
     {
+        _avoid = avoid;
         Title = "Skyfall asks";
         _target = request.Target;
         _countdown = new ApprovalCountdown(request.Countdown, request.ProceedOnTimeout);
@@ -568,11 +578,62 @@ public sealed class ConfirmWindow : Window
         var h = (int)(ActualHeight * scale);
         var anchor = _target ?? Displays.Cursor();
         var display = Displays.ForPoint(anchor.X, anchor.Y).WorkArea;
-        // Just below and right of the target, so the pill points at it without covering it.
-        var x = Math.Clamp(anchor.X + 16, display.X, display.Right - w);
-        var y = Math.Clamp(anchor.Y + 18, display.Y, display.Bottom - h);
-        if (anchor.Y + 18 + h > display.Bottom) y = Math.Max(display.Y, anchor.Y - h - 12);
+        var (x, y) = Spot(anchor, w, h, scale, display, _avoid?.Invoke() ?? []);
         Win32Window.Place(hwnd, x, y, w, h, topmost: true);
+    }
+
+    /// <summary>
+    /// Beside the target so it points at it without covering it: below-right first, then the other corners,
+    /// whichever stays on screen and covers least of what Skyfall already shows (the spark's card, drawings).
+    /// </summary>
+    internal static (int X, int Y) Spot(ScreenPoint anchor, int w, int h, double scale, ScreenRect display, IReadOnlyList<Rect> avoid)
+    {
+        var gap = (int)(14 * scale);
+        (int X, int Y)[] spots =
+        [
+            (anchor.X + gap, anchor.Y + gap),          // below right
+            (anchor.X + gap, anchor.Y - h - gap),      // above right
+            (anchor.X - w - gap, anchor.Y + gap),      // below left
+            (anchor.X - w - gap, anchor.Y - h - gap),  // above left
+            (anchor.X - w / 2, anchor.Y + 3 * gap),    // further below
+            (anchor.X - w / 2, anchor.Y - h - 3 * gap),// further above
+        ];
+        var best = spots[0];
+        var bestCost = double.MaxValue;
+        foreach (var (sx, sy) in spots)
+        {
+            var x = Math.Clamp(sx, display.X, Math.Max(display.X, display.Right - w));
+            var y = Math.Clamp(sy, display.Y, Math.Max(display.Y, display.Bottom - h));
+            var r = new Rect(x, y, w, h);
+            // Being pushed back on screen may cover the target itself; that counts against the spot.
+            var cost = x != sx || y != sy ? 1 : 0.0;
+            if (r.Contains(new Point(anchor.X, anchor.Y))) cost += 1e8;
+            foreach (var o in avoid)
+            {
+                var hit = Rect.Intersect(r, Rect.Inflate(o, 6 * scale, 6 * scale));
+                if (!hit.IsEmpty) cost += hit.Width * hit.Height;
+            }
+            if (cost < bestCost)
+            {
+                best = (x, y);
+                bestCost = cost;
+            }
+            if (cost == 0) break;
+        }
+        return best;
+    }
+
+    /// <summary>Where the pill is on screen (physical pixels).</summary>
+    public Rect Bounds
+    {
+        get
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == 0 || !IsVisible) return Rect.Empty;
+            var scale = Win32Window.ScaleOfWindow(hwnd);
+            var p = PointToScreen(new Point(0, 0));
+            return new Rect(p.X, p.Y, ActualWidth * scale, ActualHeight * scale);
+        }
     }
 
     private static Button MakeButton(string text, Color fill, Color foreground, Color? stroke)
@@ -615,11 +676,17 @@ public sealed class ConfirmPresenter(Dispatcher dispatcher) : IConfirmationBroke
 
     public event Action<bool>? Showing;
 
+    /// <summary>What a new pill should keep clear of (physical pixels): the spark's card, the drawings.</summary>
+    public Func<IReadOnlyList<Rect>>? Avoid { get; set; }
+
+    /// <summary>Where the open pills are (physical pixels), for the card to keep clear of. UI thread.</summary>
+    public IEnumerable<Rect> OpenBounds() => _open.Select(w => w.Bounds).Where(b => !b.IsEmpty).ToList();
+
     public async Task<bool> ConfirmAsync(ConfirmRequest request, CancellationToken ct)
     {
         var window = await dispatcher.InvokeAsync(() =>
         {
-            var w = new ConfirmWindow(request);
+            var w = new ConfirmWindow(request, Avoid);
             _open.Add(w);
             w.Closed += (_, _) => _open.Remove(w);
             w.Start();

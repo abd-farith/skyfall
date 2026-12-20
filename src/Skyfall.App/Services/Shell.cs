@@ -33,7 +33,6 @@ public sealed class Shell : IDisposable
     private bool _listening;
     private CommandBar _bar = null!;
     private string? _lastAnswer;
-    private string _planPrefix = "";
     private bool _verified;
     private nint _overlayWindow;   // the app the drawings and the answer are about
     private AgentMode _runningMode;
@@ -57,10 +56,19 @@ public sealed class Shell : IDisposable
         _engine = new Engine(_confirm);
         _companion = new CompanionWindow(() => _engine.Settings.Current);
         // The card keeps clear of the drawings, and of the bar when it's open for a follow-up.
+        // Nothing Skyfall shows covers anything else it shows: the card keeps clear of the drawings, the
+        // approval pills and the bar; a pill keeps clear of the drawings and the card.
         _companion.Obstacles = () =>
         {
-            var list = _ink.Values.SelectMany(w => w.Occupied()).ToList();
+            var list = _ink.Values.SelectMany(w => w.Occupied(withAnswer: true)).ToList();
             if (_bar.IsVisible && Placement.Bounds(_bar) is { IsEmpty: false } b) list.Add(new Rect(b.X, b.Y, b.Width, b.Height));
+            list.AddRange(_confirm.OpenBounds());
+            return list;
+        };
+        _confirm.Avoid = () =>
+        {
+            var list = _ink.Values.SelectMany(w => w.Occupied(withAnswer: true)).ToList();
+            if (_companion.Bounds is { IsEmpty: false } c) list.Add(c);
             return list;
         };
         _requests = new Requests(_engine);
@@ -153,7 +161,8 @@ public sealed class Shell : IDisposable
         _engine.Hub.Published += e => ui.BeginInvoke(() => OnAgentEvent(e));
         _confirm.Showing += showing => ui.BeginInvoke(() =>
         {
-            if (showing) _companion.SetState(CompanionState.Waiting, "Waiting for your OK");
+            // The pill says what it's waiting for; the spark only turns ember, so the two don't say it twice.
+            if (showing) _companion.SetState(CompanionState.Waiting, "");
         });
         _engine.Settings.Changed += s => ui.BeginInvoke(() => LoginItem.Set(s.StartAtLogin));
         // An installed copy owns "Start with Windows": point it at the install's launcher, which survives updates.
@@ -196,6 +205,10 @@ public sealed class Shell : IDisposable
     {
         switch (e)
         {
+            // The end of a task is shown by OnTaskFinished (the answer, or the outcome): a "done" here would
+            // flash a summary at the pointer just before the answer appears somewhere else.
+            case StatusChanged { Status: AgentStatus.Done }:
+                break;
             case StatusChanged s:
                 var state = s.Status switch
                 {
@@ -215,25 +228,22 @@ public sealed class Shell : IDisposable
                 break; // checklist bookkeeping isn't a step you need to see
             case StepChanged sc when sc.Step.State is StepState.Checking:
                 _stepCount = sc.Step.Index + 1;
-                _companion.SetLabel(_planPrefix + sc.Step.Description);
+                _companion.SetLabel(sc.Step.Description);
                 break;
             case TaskVerified:
                 _verified = true;
                 break;
             case PlanChanged pc:
-            {
-                // Where it is in its own checklist, e.g. "2/4 · ".
-                var next = pc.Steps.Select((st, i) => (st, i)).FirstOrDefault(x => !x.st.Done);
-                _planPrefix = pc.Steps.Count < 2 ? "" : $"{(next.st is null ? pc.Steps.Count : next.i + 1)}/{pc.Steps.Count} \u00B7 ";
+                _companion.SetPlan(pc.Steps); // the checklist, in the card
                 break;
-            }
             case CompanionTarget t:
                 _companion.FlyTo(t.Point);
                 if (t.Label is { } label) _companion.SetLabel(label);
                 break;
             case Spoken sp:
+                // Shown, not spoken: a voice that starts mid-task gets cut off by the next step and then the
+                // answer starts over. The answer is spoken once, when the task ends.
                 _companion.Say(sp.Text);
-                if (_engine.IsBusy) _engine.Speak(sp.Text); // after the words are shown, never before
                 break;
             case InkRequested ink when _engine.Settings.Current.AllowDrawing:
                 _lastInk = InkFor(ink.Frame);
@@ -320,7 +330,9 @@ public sealed class Shell : IDisposable
     {
         var fg = Win32Window.ForegroundRoot();
         if (fg == 0 || Win32Window.IsOwn(fg)) return; // Skyfall's own bar or card in front: not away
-        if (!_engine.IsBusy || _runningMode == AgentMode.Drive || _engine.LockedTarget is not { } app) return;
+        if (Skyfall.Windows.Platform.ForegroundTracker.IsShellSurface(fg)) return; // the taskbar or desktop: not another app
+        // Only while a request runs: once it has finished, its result is reported where you are and must stay.
+        if (!_taskRunning || !_engine.IsBusy || _runningMode == AgentMode.Drive || _engine.LockedTarget is not { } app) return;
         if (fg != app)
         {
             _backTicks = 0;
@@ -330,6 +342,7 @@ public sealed class Shell : IDisposable
     }
 
     private int _backTicks;
+    private bool _taskRunning;
 
     /// <summary>You're in another app (true) or back in the request's app (false).</summary>
     private void SetAway(bool away)
@@ -368,8 +381,8 @@ public sealed class Shell : IDisposable
     // and writes the answer beside the pointer, where it stays until Esc or the next request.
     private void OnTaskStarting(string text, AgentMode mode, bool spoken)
     {
+        _taskRunning = true;
         _stepCount = 0;
-        _planPrefix = "";
         _verified = false;
         _runningMode = mode;
         SetAway(false);
@@ -386,6 +399,7 @@ public sealed class Shell : IDisposable
 
     private void OnTaskFinished(string text, AgentMode mode, TaskResult result)
     {
+        _taskRunning = false;
         // Talking over a running task stops it; its result mustn't replace the listening state.
         if (_listening) return;
         if (_away)
@@ -411,6 +425,7 @@ public sealed class Shell : IDisposable
             if (_verified) _companion.Landed();
             return;
         }
+        _companion.SetPlan([]); // the result takes the plan's place, in full-size words
         var state = result.Outcome switch
         {
             TaskOutcome.Completed or TaskOutcome.Answered => CompanionState.Done,

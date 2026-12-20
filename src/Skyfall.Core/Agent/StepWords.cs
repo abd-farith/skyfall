@@ -21,7 +21,14 @@ public static class StepWords
             TypeCommand { Element: { } n } t when Name(n) is { } name => $"Type \"{Short(t.Text)}\" into {name}",
             PointCommand { Element: { } n, Label: var label } when Name(n) is { } name =>
                 string.IsNullOrWhiteSpace(label) ? $"Point at {name}" : $"Point at {name}: {label}",
-            ClickCommand { Button: MouseButton.Left, Count: 1 } c when elements.HitTest(c.At) is { } hit && Label(hit) is { } name => $"Click {name}",
+            ClickCommand c when elements.HitTest(c.At) is { } hit && Label(hit) is { } name => $"{Verb(c)} {name}",
+            // No coordinates on screen: they mean nothing to you. The spark shows where.
+            ClickCommand c => $"{Verb(c)} here",
+            MoveCommand => "Move the pointer here",
+            DragCommand => "Drag across",
+            ElementPressCommand => "Press it",
+            FocusCommand => "Go there",
+            TypeCommand t => $"Type \"{Short(t.Text)}\"",
             // The approval card shows the command itself, so you see exactly what would run.
             RunCommand run => $"Run this command: {(run.Script.Length > 600 ? run.Script[..600] + "…" : run.Script)}",
             _ => command.Describe(),
@@ -48,6 +55,15 @@ public static class StepWords
         };
         return $"“{name}”{kind}";
     }
+
+    private static string Verb(ClickCommand c) => (c.Button, c.Count) switch
+    {
+        (MouseButton.Right, _) => "Right-click",
+        (MouseButton.Middle, _) => "Middle-click",
+        (_, 2) => "Double-click",
+        (_, 3) => "Triple-click",
+        _ => "Click",
+    };
 
     private static string Short(string text)
     {

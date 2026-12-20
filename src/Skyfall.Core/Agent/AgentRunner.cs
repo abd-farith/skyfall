@@ -540,7 +540,8 @@ public sealed class AgentRunner(
                 }
             }
 
-            Status(AgentStatus.Working, said);
+            // Checklist bookkeeping and notes aren't steps on screen: the plan in the card already shows them.
+            if (cmd is not (TaskCommand or NoteCommand)) Status(AgentStatus.Working, said);
             var actWatch = Stopwatch.StartNew();
             var timing = step.Timing! with { WaitForYou = waitMs };
             switch (cmd)
