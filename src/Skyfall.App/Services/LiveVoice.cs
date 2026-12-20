@@ -5,8 +5,9 @@ namespace Skyfall.App.Services;
 
 /// <summary>
 /// Hands-free live mode: the microphone stays open, each phrase is cut out by the end of speech and turned
-/// into text (on this PC with on-device speech), and handed on as a request. Talking stops any spoken
-/// reply at once. It turns itself off after ten quiet minutes.
+/// into text (on this PC with on-device speech), and handed on as a request. While Skyfall itself is talking
+/// it doesn't listen (it would hear its own voice from the speakers as you, cut itself off and act on its own
+/// words); Esc or a tap of the shortcut cuts a reply short. It turns itself off after ten quiet minutes.
 /// </summary>
 public sealed class LiveVoice(Engine engine, Dispatcher ui) : IDisposable
 {
@@ -17,6 +18,7 @@ public sealed class LiveVoice(Engine engine, Dispatcher ui) : IDisposable
     private long _lastSpeech;
     private long _bufferSince;
     private bool _hintShown;
+    private bool _replyPlaying;
 
     public bool IsOn { get; private set; }
 
@@ -67,11 +69,25 @@ public sealed class LiveVoice(Engine engine, Dispatcher ui) : IDisposable
     {
         if (!IsOn) return;
         var now = Environment.TickCount64;
+        if (engine.Speaker.IsSpeaking)
+        {
+            // Skyfall is talking: what the microphone hears now is its own voice. Don't listen.
+            if (!_replyPlaying) _vad = NewDetector();
+            _replyPlaying = true;
+            _lastSpeech = now;
+            return;
+        }
+        if (_replyPlaying)
+        {
+            // The reply is over: drop the audio of it, and listen afresh.
+            _replyPlaying = false;
+            _vad = NewDetector();
+            try { engine.RestartMicrophone(); _bufferSince = now; } catch { /* the next phrase will retry */ }
+        }
         switch (_vad.Push(level, now))
         {
             case VoiceActivity.Event.SpeechStarted:
                 _lastSpeech = now;
-                engine.Speaker.Stop(); // talking over a spoken reply stops it
                 SpeechStarted?.Invoke();
                 break;
             case VoiceActivity.Event.SpeechEnded:
@@ -93,6 +109,11 @@ public sealed class LiveVoice(Engine engine, Dispatcher ui) : IDisposable
     public void SendNow()
     {
         if (!IsOn) return;
+        if (engine.Speaker.IsSpeaking)
+        {
+            engine.Speaker.Stop(); // while Skyfall talks, a tap just cuts the reply short
+            return;
+        }
         _vad = NewDetector();
         _ = FinishPhraseAsync("tap");
     }
