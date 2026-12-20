@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using H.NotifyIcon;
 using H.NotifyIcon.Core;
-using Microsoft.Win32;
 using Skyfall.App.Views;
 using Skyfall.Core.Agent;
 using Skyfall.Core.Screen;
@@ -25,6 +24,8 @@ public sealed class Shell : IDisposable
     private PaletteWindow _palette = null!;
     private CompanionWindow _companion = null!;
     private TaskbarIcon? _tray;
+    private MenuItem? _updateItem;
+    private readonly Updates _updates = new();
     private readonly Dictionary<nint, InkWindow> _ink = [];
     private SettingsWindow? _settings;
     private HistoryWindow? _history;
@@ -153,7 +154,16 @@ public sealed class Shell : IDisposable
         {
             if (showing) _companion.SetState(CompanionState.Waiting, "Waiting for your OK");
         });
-        _engine.Settings.Changed += s => ui.BeginInvoke(() => ApplyStartup(s.StartAtLogin));
+        _engine.Settings.Changed += s => ui.BeginInvoke(() => LoginItem.Set(s.StartAtLogin));
+        // An installed copy owns "Start with Windows": point it at the install's launcher, which survives updates.
+        if (LoginItem.InstallRoot() is not null && _engine.Settings.Current.StartAtLogin) LoginItem.Set(true);
+        _updates.Ready += version => ui.BeginInvoke(() =>
+        {
+            if (_updateItem is null) return;
+            _updateItem.Header = $"Restart to update to {version}";
+            _updateItem.Visibility = Visibility.Visible;
+        });
+        _updates.Start();
         // Drawings point at things in one app: once you switch to another, they'd point at nothing, so they go.
         // Skyfall's spark, card and drawings belong to the app a request works in. While you're in another
         // app they step aside (the request carries on; approval cards still show), and come back when you
@@ -754,6 +764,10 @@ public sealed class Shell : IDisposable
         menu.Items.Add(Item("Activity", ShowPalette));
         menu.Items.Add(Item("Settings", () => OpenSettings(null)));
         menu.Items.Add(new Separator());
+        // Hidden until an update has downloaded; otherwise it installs by itself on the next start.
+        _updateItem = Item("Restart to update", () => { if (_updates.ApplyAndRestart()) _app.Shutdown(); });
+        _updateItem.Visibility = Visibility.Collapsed;
+        menu.Items.Add(_updateItem);
         menu.Items.Add(Item("Quit Skyfall", () => _app.Shutdown()));
 
         _tray = new TaskbarIcon
@@ -779,20 +793,9 @@ public sealed class Shell : IDisposable
         catch { /* notifications are optional */ }
     }
 
-    private static void ApplyStartup(bool enabled)
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            if (key is null) return;
-            if (enabled) key.SetValue("Skyfall", $"\"{Environment.ProcessPath}\" --background");
-            else if (key.GetValue("Skyfall") is not null) key.DeleteValue("Skyfall");
-        }
-        catch { /* not fatal */ }
-    }
-
     public void Dispose()
     {
+        _updates.Dispose();
         _live?.Dispose();
         _tray?.Dispose();
         _engine?.Dispose();

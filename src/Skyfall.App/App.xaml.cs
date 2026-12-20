@@ -2,6 +2,7 @@
 using System.Windows;
 using Skyfall.App.Services;
 using Skyfall.Core.Data;
+using Velopack;
 using Wpf.Ui.Appearance;
 
 namespace Skyfall.App;
@@ -13,6 +14,29 @@ public partial class App : Application
     private EventWaitHandle? _wake;
     private Shell? _shell;
     private McpHost? _mcp;
+
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        // Velopack first: Setup, updates and uninstall start Skyfall with hook arguments, and it handles and exits
+        // for those here, before any window. It also installs a downloaded update on a normal start.
+        // Not for --mcp-stdio: stdout must stay pure protocol, and an AI tool's bridge launch must never restart.
+        // A second launch (it only wakes the running Skyfall) must not install a waiting update either: Velopack
+        // would stop the running one, mid-task, to do it.
+        if (!args.Contains("--mcp-stdio"))
+        {
+            var alreadyRunning = Mutex.TryOpenExisting(InstanceName, out var running);
+            running?.Dispose();
+            VelopackApp.Build()
+                .SetAutoApplyOnStartup(!alreadyRunning)
+                .OnBeforeUninstallFastCallback(_ => LoginItem.Remove())
+                .Run();
+        }
+
+        var app = new App();
+        app.InitializeComponent();
+        app.Run();
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {

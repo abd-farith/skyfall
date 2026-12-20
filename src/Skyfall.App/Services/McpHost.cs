@@ -172,7 +172,7 @@ public sealed class McpServerHost(AutomationBridge bridge, string token, int por
 
     public int Port { get; private set; }
 
-    private static readonly Implementation Info = new() { Name = "skyfall", Title = "Skyfall", Version = "0.1.0" };
+    private static readonly Implementation Info = new() { Name = "skyfall", Title = "Skyfall", Version = typeof(McpHost).Assembly.GetName().Version?.ToString(3) ?? "0.1.0" };
 
     private const string Instructions =
         "Skyfall acts in the Windows app the user is working in. Call observe to see it, then run_task for jobs in plain words " +
