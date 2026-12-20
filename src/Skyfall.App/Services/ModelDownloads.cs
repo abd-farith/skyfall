@@ -48,7 +48,11 @@ public sealed class ModelDownloads(Engine engine)
             try
             {
                 await LocalSpeech.DownloadAsync(m, progress, job.Cancel.Token);
-                await ui.InvokeAsync(() => engine.UseLocalModel(m.Id));
+                await ui.InvokeAsync(() =>
+                {
+                    if (m.Kind == SpeechModelKind.Supertonic) engine.UseSupertonic(); // a voice for replies, not for listening
+                    else engine.UseLocalModel(m.Id);
+                });
             }
             catch (OperationCanceledException)
             {

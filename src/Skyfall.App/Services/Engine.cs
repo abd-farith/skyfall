@@ -236,6 +236,7 @@ public sealed class Engine : IDisposable
         if (mode == AgentMode.Drive && !Settings.Current.AllowDrive)
             return new TaskResult(TaskOutcome.NeedsYou, "Drive mode is off. Turn it on to let Skyfall use your mouse and keyboard.", [], TimeSpan.Zero);
 
+        WarmUpReplyVoice();
         var request = new TaskRequest(text, mode, origin, Displays.Cursor(), conversation, region, lines);
         var started = DateTimeOffset.Now;
         _runningMode = mode;
@@ -304,29 +305,60 @@ public sealed class Engine : IDisposable
         var windows = new WindowsVoice(null);
         var voice = pick.Voice.Engine == VoiceEngine.Windows
             ? (ITextToSpeech)new WindowsVoice(pick.Voice.Name)
-            : new FallbackVoice(CloudVoice(pick.Voice), windows,
+            : new FallbackVoice(ReplyVoiceEngine(pick.Voice), windows,
                 ex => Skyfall.App.App.Log($"spoken reply: {VoiceCatalogue.Label(pick.Voice)} failed, using Windows' voice: {Skyfall.Core.Providers.Http.Scrub(ex.Message)}"));
         _ = Speaker.SpeakAsync(text, voice, SpokenReply.Speed(Settings.Current.SpeechRate),
             ex => Skyfall.App.App.Log($"spoken reply failed: {ex.Message}"));
     }
 
     /// <summary>The voice replies are spoken with now, and why it fell back to Windows' voice, if it did.</summary>
-    public VoicePick ReplyVoice() => VoiceCatalogue.Pick(Settings.Current.Voice, Keys, Settings.HasConsent);
+    public VoicePick ReplyVoice() => VoiceCatalogue.Pick(Settings.Current.Voice, Keys, Settings.HasConsent, SupertonicVoice.IsInstalled());
 
     /// <summary>The company the chosen reply voice sends text to (when its key is saved and replies are spoken), for the consent bar.</summary>
     public string? ReplyVoiceCompany()
     {
         if (!Settings.Current.SpeakReplies) return null;
         var id = VoiceId.Parse(Settings.Current.Voice);
-        return VoiceCatalogue.CompanyOf(id) is { } c && VoiceCatalogue.Pick(Settings.Current.Voice, Keys, _ => true).Company == c ? c : null;
+        return VoiceCatalogue.CompanyOf(id) is { } c && VoiceCatalogue.Pick(Settings.Current.Voice, Keys, _ => true, false).Company == c ? c : null;
     }
 
-    private ITextToSpeech CloudVoice(VoiceId id) => id.Engine switch
+    private SupertonicVoice? _supertonic;
+
+    private SupertonicVoice Supertonic() => _supertonic ??= new SupertonicVoice(() => Settings.Current.SpeechLanguage);
+
+    /// <summary>Loads the on-device voice while a request runs, so its reply isn't held up by loading.</summary>
+    public void WarmUpReplyVoice()
     {
+        if (Settings.Current.SpeakReplies && ReplyVoice().Voice.Engine == VoiceEngine.Supertonic) _ = Supertonic().WarmUpAsync();
+    }
+
+    /// <summary>A Supertonic download finished: speak with it, unless another non-Windows voice is already chosen.</summary>
+    public void UseSupertonic()
+    {
+        if (VoiceId.Parse(Settings.Current.Voice).Engine == VoiceEngine.Windows)
+            Settings.Update(s => s.Voice = new VoiceId(VoiceEngine.Supertonic, VoiceModels.SupertonicVoices[0]).Setting);
+    }
+
+    /// <summary>Frees the on-device voice before its files are removed.</summary>
+    public void ResetSupertonic()
+    {
+        _supertonic?.Dispose();
+        _supertonic = null;
+    }
+
+    private ITextToSpeech ReplyVoiceEngine(VoiceId id) => id.Engine switch
+    {
+        VoiceEngine.Supertonic => VoiceWithName(Supertonic(), id.Name!),
         VoiceEngine.Gemini => new GeminiVoice(id.Name!, Keys),
         VoiceEngine.Groq => new GroqVoice(id.Name!, Keys),
         _ => new WindowsVoice(null),
     };
+
+    private static SupertonicVoice VoiceWithName(SupertonicVoice v, string name)
+    {
+        v.Voice = name;
+        return v;
+    }
 
     // ---- voice -----------------------------------------------------------------------
 
@@ -466,6 +498,7 @@ public sealed class Engine : IDisposable
         Foreground.Dispose();
         Microphone.Dispose();
         Speaker.Dispose();
+        _supertonic?.Dispose();
         _local?.Dispose();
         _uia.Dispose();
         History.Dispose();

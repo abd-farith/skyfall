@@ -262,6 +262,7 @@ ollama pull qwen3-vl:8b
 - Saying just **"stop"** (or "cancel", "para", "arrête", "stopp", "रुको") stops the running task.
 - **Spoken replies** (off by default) read the answer aloud as it appears. Pick the voice in **Settings › Voice**:
   - **Windows' built-in voices** (default): offline and free.
+  - **Supertonic 3, on this PC**: a natural voice (10 voices, 31 languages) that's free and private; the text never leaves the PC. Download it once (145 MB) in Settings › Voice: it comes from a pinned revision of the sherpa-onnx project's copy on Hugging Face, is checked by SHA-256, and runs on the processor (a sentence in about a second). It speaks your speech-recognition language when it knows it, otherwise your Windows language, otherwise English. Code MIT, model weights OpenRAIL-M.
   - **Gemini** (`gemini-3.8-flash-lite-tts`, 8 voices such as Kore and Puck, 100+ languages) when a Gemini key is saved.
   - **Groq** (Canopy Labs' Orpheus, `canopylabs/orpheus-v1-english`, 6 English voices) when a Groq key is saved.
 
