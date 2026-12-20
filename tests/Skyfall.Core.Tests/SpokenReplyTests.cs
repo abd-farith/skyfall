@@ -245,6 +245,7 @@ public class VoiceCatalogueTests
     [InlineData("gemini:Kore", VoiceEngine.Gemini, "Kore")]
     [InlineData("groq:troy", VoiceEngine.Groq, "troy")]
     [InlineData("GROQ:troy", VoiceEngine.Groq, "troy")]
+    [InlineData("supertonic:F1", VoiceEngine.Supertonic, "F1")]
     public void Settings_values_parse_and_older_windows_names_still_work(string? setting, VoiceEngine engine, string? name)
     {
         var id = VoiceId.Parse(setting);
@@ -257,6 +258,7 @@ public class VoiceCatalogueTests
     [InlineData("Microsoft Zira")]
     [InlineData("gemini:Kore")]
     [InlineData("groq:troy")]
+    [InlineData("supertonic:M3")]
     public void Settings_values_round_trip(string? setting) => Assert.Equal(setting, VoiceId.Parse(setting).Setting);
 
     [Fact]
@@ -279,7 +281,7 @@ public class VoiceCatalogueTests
     [Fact]
     public void Only_windows_voices_are_offered_without_keys()
     {
-        var options = VoiceCatalogue.Options(WindowsVoices, new Keys(), null);
+        var options = VoiceCatalogue.Options(WindowsVoices, new Keys(), false, null);
         Assert.Equal([null, "Microsoft Zira", "Microsoft David"], options.Select(o => o.Setting));
         Assert.Equal("Windows default", options[0].Label);
     }
@@ -287,12 +289,12 @@ public class VoiceCatalogueTests
     [Fact]
     public void Cloud_voices_appear_with_their_key()
     {
-        var gemini = VoiceCatalogue.Options(WindowsVoices, new Keys("GEMINI_API_KEY"), null);
+        var gemini = VoiceCatalogue.Options(WindowsVoices, new Keys("GEMINI_API_KEY"), false, null);
         Assert.Contains(gemini, o => o.Setting == "gemini:Kore" && o.Label == "Gemini · Kore, firm");
         Assert.DoesNotContain(gemini, o => o.Setting?.StartsWith("groq:") == true);
         Assert.Equal(3 + VoiceCatalogue.Gemini.Count, gemini.Count);
 
-        var both = VoiceCatalogue.Options(WindowsVoices, new Keys("GEMINI_API_KEY", "GROQ_API_KEY"), null);
+        var both = VoiceCatalogue.Options(WindowsVoices, new Keys("GEMINI_API_KEY", "GROQ_API_KEY"), false, null);
         Assert.Contains(both, o => o.Setting == "groq:troy" && o.Label == "Groq · Troy, male");
         Assert.Equal(both.Count, both.Select(o => o.Setting).Distinct().Count());
     }
@@ -300,7 +302,7 @@ public class VoiceCatalogueTests
     [Fact]
     public void A_chosen_voice_that_is_no_longer_offered_stays_visible_as_unavailable()
     {
-        var options = VoiceCatalogue.Options(WindowsVoices, new Keys(), "gemini:Kore");
+        var options = VoiceCatalogue.Options(WindowsVoices, new Keys(), false, "gemini:Kore");
         Assert.Equal("Gemini · Kore (not available)", options[^1].Label);
         Assert.Equal("gemini:Kore", options[^1].Setting);
     }
@@ -308,11 +310,11 @@ public class VoiceCatalogueTests
     [Fact]
     public void Windows_voices_are_always_picked_as_they_are()
     {
-        var pick = VoiceCatalogue.Pick("Microsoft Zira", new Keys(), _ => false);
+        var pick = VoiceCatalogue.Pick("Microsoft Zira", new Keys(), _ => false, false);
         Assert.Equal(new VoiceId(VoiceEngine.Windows, "Microsoft Zira"), pick.Voice);
         Assert.Null(pick.Company);
         Assert.Null(pick.Problem);
-        Assert.Equal(VoiceId.WindowsDefault, VoiceCatalogue.Pick(null, new Keys(), _ => false).Voice);
+        Assert.Equal(VoiceId.WindowsDefault, VoiceCatalogue.Pick(null, new Keys(), _ => false, false).Voice);
     }
 
     [Theory]
@@ -320,16 +322,16 @@ public class VoiceCatalogueTests
     [InlineData("groq:troy", "GROQ_API_KEY", "Groq")]
     public void A_cloud_voice_needs_its_key_and_consent(string setting, string key, string company)
     {
-        var noKey = VoiceCatalogue.Pick(setting, new Keys(), _ => true);
+        var noKey = VoiceCatalogue.Pick(setting, new Keys(), _ => true, false);
         Assert.Equal(VoiceId.WindowsDefault, noKey.Voice);
         Assert.Contains("key", noKey.Problem);
 
-        var noConsent = VoiceCatalogue.Pick(setting, new Keys(key), _ => false);
+        var noConsent = VoiceCatalogue.Pick(setting, new Keys(key), _ => false, false);
         Assert.Equal(VoiceId.WindowsDefault, noConsent.Voice);
         Assert.Null(noConsent.Company);
         Assert.Contains($"Agree to share with {company}", noConsent.Problem);
 
-        var ok = VoiceCatalogue.Pick(setting, new Keys(key), c => c == company);
+        var ok = VoiceCatalogue.Pick(setting, new Keys(key), c => c == company, false);
         Assert.Equal(VoiceId.Parse(setting), ok.Voice);
         Assert.Equal(company, ok.Company);
         Assert.Null(ok.Problem);
@@ -338,8 +340,8 @@ public class VoiceCatalogueTests
     [Fact]
     public void Voice_names_are_matched_without_case_and_unknown_ones_fall_back()
     {
-        Assert.Equal("Kore", VoiceCatalogue.Pick("gemini:kore", new Keys("GEMINI_API_KEY"), _ => true).Voice.Name);
-        var unknown = VoiceCatalogue.Pick("gemini:Nobody", new Keys("GEMINI_API_KEY"), _ => true);
+        Assert.Equal("Kore", VoiceCatalogue.Pick("gemini:kore", new Keys("GEMINI_API_KEY"), _ => true, false).Voice.Name);
+        var unknown = VoiceCatalogue.Pick("gemini:Nobody", new Keys("GEMINI_API_KEY"), _ => true, false);
         Assert.Equal(VoiceId.WindowsDefault, unknown.Voice);
         Assert.Contains("isn't offered", unknown.Problem);
     }
@@ -348,5 +350,60 @@ public class VoiceCatalogueTests
     [InlineData("Microsoft Zira", null)]
     [InlineData("gemini:Kore", "Google")]
     [InlineData("groq:troy", "Groq")]
+    [InlineData("supertonic:F1", null)]
     public void Company_of_a_voice(string setting, string? company) => Assert.Equal(company, VoiceCatalogue.CompanyOf(VoiceId.Parse(setting)));
+
+    // ---- Supertonic, on this PC ----
+
+    [Fact]
+    public void Supertonic_voices_appear_once_downloaded_and_need_no_key_or_consent()
+    {
+        Assert.DoesNotContain(VoiceCatalogue.Options(WindowsVoices, new Keys(), false, null), o => o.Group == "On this PC");
+        var options = VoiceCatalogue.Options(WindowsVoices, new Keys(), true, null);
+        Assert.Equal(10, options.Count(o => o.Group == "On this PC"));
+        Assert.Contains(options, o => o.Setting == "supertonic:F1" && o.Label == "Supertonic · Female 1 (on this PC)");
+        Assert.Contains(options, o => o.Setting == "supertonic:M5" && o.Label == "Supertonic · Male 5 (on this PC)");
+
+        var pick = VoiceCatalogue.Pick("supertonic:f2", new Keys(), _ => false, true);
+        Assert.Equal(new VoiceId(VoiceEngine.Supertonic, "F2"), pick.Voice);
+        Assert.Null(pick.Company);
+        Assert.Null(pick.Problem);
+    }
+
+    [Fact]
+    public void Supertonic_not_downloaded_or_unknown_falls_back_to_windows()
+    {
+        var missing = VoiceCatalogue.Pick("supertonic:F1", new Keys(), _ => true, false);
+        Assert.Equal(VoiceId.WindowsDefault, missing.Voice);
+        Assert.Contains("isn't downloaded", missing.Problem);
+        Assert.Equal(VoiceId.WindowsDefault, VoiceCatalogue.Pick("supertonic:X9", new Keys(), _ => true, true).Voice);
+    }
+
+    [Fact]
+    public void Supertonic_is_a_voice_model_never_a_speech_to_text_model()
+    {
+        var m = VoiceModels.Supertonic;
+        Assert.Equal(SpeechModelKind.Supertonic, m.Kind);
+        Assert.DoesNotContain(m, SpeechModels.All);
+        Assert.Null(SpeechModels.Find(m.Id));
+        Assert.Equal(7, m.Files.Count);
+        Assert.All(m.Files, f =>
+        {
+            Assert.Matches("^https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/[0-9a-f]{40}/" + System.Text.RegularExpressions.Regex.Escape(f.Name) + "$", f.Url);
+            Assert.Matches("^[0-9a-f]{64}$", f.Sha256);
+            Assert.True(f.Bytes > 0);
+        });
+        Assert.InRange(m.Bytes, 140_000_000, 150_000_000);
+        Assert.Equal("145 MB", m.Size);
+        Assert.Equal(Path.Combine("supertonic-3", "voice.bin"), m.RelativePath(m.Files[^1]));
+    }
+
+    [Theory]
+    [InlineData("fr", "en-US", "fr")]
+    [InlineData("auto", "de-DE", "de")]
+    [InlineData("auto", "zh-CN", "en")]
+    [InlineData("ta", "ko-KR", "ko")]
+    [InlineData(null, "en-GB", "en")]
+    public void Supertonic_speaks_the_speech_language_else_the_windows_language_else_english(string? setting, string ui, string expected) =>
+        Assert.Equal(expected, VoiceModels.SupertonicLanguage(setting, new System.Globalization.CultureInfo(ui)));
 }

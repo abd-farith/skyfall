@@ -321,6 +321,7 @@ public sealed class SettingsWindow : FluentWindow
             Ui.Section("Spoken replies"),
             Ui.Row("Speak answers out loud", "Reads the answer as it appears. Talking, Esc or the talk shortcut stops it.", Ui.Toggle(S.SpeakReplies, v => Save(s => s.SpeakReplies = v))),
             ReplyVoiceRow(voices),
+            SupertonicCard(),
             Ui.Row("Try it", null, Ui.Button("Play a sample", () => _engine.Speak("Hi, I'm Skyfall. Tell me what to do and I'll do it.", evenIfOff: true))));
     }
 
@@ -331,7 +332,7 @@ public sealed class SettingsWindow : FluentWindow
     private UIElement ReplyVoiceRow(IReadOnlyList<string> windowsVoices)
     {
         const string windowsDefault = "\u0001windows-default"; // the combo can't select a null value
-        var options = VoiceCatalogue.Options(windowsVoices, _engine.Keys, S.Voice);
+        var options = VoiceCatalogue.Options(windowsVoices, _engine.Keys, SupertonicVoice.IsInstalled(), S.Voice);
         var combo = Ui.Combo(options.Select(o => (o.Label, o.Setting ?? windowsDefault)), S.Voice ?? windowsDefault,
             v => { Save(s => s.Voice = v == windowsDefault ? null : v); Refresh(); }, 300);
 
@@ -358,6 +359,58 @@ public sealed class SettingsWindow : FluentWindow
     }
 
     private readonly Dictionary<string, Action<double>> _progressViews = [];
+
+    /// <summary>The on-device voice: download (with progress, pause and resume) or remove, like the speech models.</summary>
+    private Border SupertonicCard()
+    {
+        var m = VoiceModels.Supertonic;
+        var installed = LocalSpeech.IsInstalled(m);
+        var job = _engine.Downloads.Running(m);
+        var partial = LocalSpeech.PartialBytes(m);
+        var inUse = installed && VoiceId.Parse(S.Voice).Engine == VoiceEngine.Supertonic;
+
+        var title = Ui.Horizontal(Ui.Text($"{m.Name}, an on-device voice", strong: true));
+        if (inUse) title.Children.Add(Tag("In use"));
+        var body = Ui.Vertical(title, Ui.Caption($"{m.Blurb} {m.Size}, from the sherpa-onnx project's copy on Hugging Face, checked by its SHA-256 fingerprint."));
+
+        string status;
+        string tone;
+        if (job is not null) { status = $"Downloading… {job.Progress:P0} of {m.Size}"; tone = "Info"; }
+        else if (_engine.Downloads.LastError(m) is { } err) { status = err; tone = "Bad"; }
+        else if (installed) { status = inUse ? "In use for spoken replies." : "Downloaded. Pick a Supertonic voice above."; tone = "Good"; }
+        else if (partial > 0) { status = $"Paused at {(double)partial / m.Bytes:P0}."; tone = "Warn"; }
+        else { status = "Not downloaded."; tone = "Muted"; }
+        body.Children.Add(Ui.Status(status, tone));
+
+        if (job is not null)
+        {
+            var bar = new ProgressBar { Value = job.Progress * 100, Height = 4, Margin = new Thickness(0, 8, 0, 0), Width = 420, HorizontalAlignment = HorizontalAlignment.Left };
+            System.Windows.Automation.AutomationProperties.SetName(bar, $"{m.Name} download");
+            body.Children.Add(bar);
+            var statusText = ((Grid)body.Children[^2]).Children.OfType<TextBlock>().First();
+            _progressViews[m.Id] = p =>
+            {
+                bar.Value = p * 100;
+                statusText.Text = $"Downloading… {p:P0} of {m.Size}";
+            };
+        }
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        if (job is not null) buttons.Children.Add(Ui.Button("Pause", () => _engine.Downloads.Pause(m)));
+        else if (!installed) buttons.Children.Add(Ui.Button(partial > 0 ? "Resume download" : $"Download ({m.Size})", () => _engine.Downloads.Start(m), ControlAppearance.Primary, SymbolRegular.ArrowDownload16));
+        else
+            buttons.Children.Add(Ui.Button("Remove", () =>
+            {
+                _engine.Speaker.Stop();
+                _engine.ResetSupertonic();
+                if (inUse) Save(s => s.Voice = null);
+                try { LocalSpeech.Remove(m); }
+                catch (IOException) { System.Windows.MessageBox.Show(this, "The voice is in use. Try again in a moment.", "Remove voice"); }
+                Refresh();
+            }, ControlAppearance.Transparent));
+        body.Children.Add(buttons);
+        return Ui.Card(body);
+    }
 
     /// <summary>One row per on-device model: download (with progress, pause and resume), use, or remove.</summary>
     private StackPanel ModelList()

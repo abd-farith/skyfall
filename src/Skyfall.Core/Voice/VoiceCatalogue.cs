@@ -3,11 +3,11 @@ using Skyfall.Core.Providers;
 namespace Skyfall.Core.Voice;
 
 /// <summary>Which engine speaks replies.</summary>
-public enum VoiceEngine { Windows, Gemini, Groq }
+public enum VoiceEngine { Windows, Supertonic, Gemini, Groq }
 
 /// <summary>
 /// The spoken-reply voice as stored in settings: null or a plain name is a Windows voice (as older versions
-/// stored it); "gemini:Kore" and "groq:troy" name a cloud voice.
+/// stored it); "supertonic:F1" is the on-device voice; "gemini:Kore" and "groq:troy" name a cloud voice.
 /// </summary>
 public sealed record VoiceId(VoiceEngine Engine, string? Name)
 {
@@ -15,6 +15,7 @@ public sealed record VoiceId(VoiceEngine Engine, string? Name)
 
     private static readonly (string Prefix, VoiceEngine Engine)[] Prefixes =
     [
+        ("supertonic:", VoiceEngine.Supertonic),
         ("gemini:", VoiceEngine.Gemini),
         ("groq:", VoiceEngine.Groq),
     ];
@@ -62,13 +63,16 @@ public static class VoiceCatalogue
     public const string WindowsGroup = "Windows";
 
     /// <summary>
-    /// The picker's choices: Windows voices always; a cloud company's voices only when its key is saved.
-    /// The current choice is kept (marked unavailable) so the picker never silently shows another voice.
+    /// The picker's choices: Windows voices always; Supertonic once downloaded; a cloud company's voices only
+    /// when its key is saved. The current choice is kept (marked unavailable) so the picker never silently
+    /// shows another voice.
     /// </summary>
-    public static IReadOnlyList<VoiceOption> Options(IReadOnlyList<string> windowsVoices, IKeyStore keys, string? current)
+    public static IReadOnlyList<VoiceOption> Options(IReadOnlyList<string> windowsVoices, IKeyStore keys, bool supertonicInstalled, string? current)
     {
         var list = new List<VoiceOption> { new(null, "Windows default", WindowsGroup) };
         list.AddRange(windowsVoices.Select(v => new VoiceOption(v, v, WindowsGroup)));
+        if (supertonicInstalled)
+            list.AddRange(VoiceModels.SupertonicVoices.Select(v => new VoiceOption(new VoiceId(VoiceEngine.Supertonic, v).Setting, $"Supertonic · {VoiceModels.SupertonicLabel(v)} (on this PC)", "On this PC")));
         if (keys.Get(Vendors.Gemini.KeyName!) is not null)
             list.AddRange(Gemini.Select(v => new VoiceOption(new VoiceId(VoiceEngine.Gemini, v.Name).Setting, $"Gemini · {v.Name}, {v.Description}", "Gemini (Google)")));
         if (keys.Get(Vendors.Groq.KeyName!) is not null)
@@ -80,6 +84,7 @@ public static class VoiceCatalogue
 
     public static string Label(VoiceId id) => id.Engine switch
     {
+        VoiceEngine.Supertonic => $"Supertonic · {VoiceModels.SupertonicLabel(id.Name ?? "")}",
         VoiceEngine.Gemini => $"Gemini · {id.Name}",
         VoiceEngine.Groq => $"Groq · {Title(id.Name ?? "")}",
         _ => id.Name ?? "Windows default",
@@ -97,13 +102,20 @@ public static class VoiceCatalogue
     /// The voice that will actually speak: the chosen one when it can, otherwise the Windows default with
     /// the reason in plain words (no key, not agreed to share yet, or a voice that no longer exists).
     /// </summary>
-    public static VoicePick Pick(string? setting, IKeyStore keys, Func<string, bool> hasConsent)
+    public static VoicePick Pick(string? setting, IKeyStore keys, Func<string, bool> hasConsent, bool supertonicInstalled)
     {
         var id = VoiceId.Parse(setting);
         switch (id.Engine)
         {
             case VoiceEngine.Windows:
                 return new VoicePick(id, null, null);
+            case VoiceEngine.Supertonic:
+            {
+                var known = VoiceModels.SupertonicVoices.FirstOrDefault(v => string.Equals(v, id.Name, StringComparison.OrdinalIgnoreCase));
+                if (known is null) return Fallback("That Supertonic voice doesn't exist, so Windows' voice is used. Pick another in Settings › Voice.");
+                if (!supertonicInstalled) return Fallback("Supertonic isn't downloaded (Settings › Voice), so Windows' voice is used.");
+                return new VoicePick(id with { Name = known }, null, null);
+            }
             case VoiceEngine.Gemini or VoiceEngine.Groq:
             {
                 var (vendor, voices) = id.Engine == VoiceEngine.Gemini ? (Vendors.Gemini, Gemini) : (Vendors.Groq, Groq);
