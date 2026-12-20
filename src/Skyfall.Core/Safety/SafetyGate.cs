@@ -34,11 +34,14 @@ public sealed class GateOrderState
 {
     public HashSet<string> HeldKeys { get; } = new(StringComparer.Ordinal);
     public StringBuilder TypedSinceEnter { get; } = new();
+    /// <summary>What the last click (or press, or focus) landed on: where typed text goes next.</summary>
+    public ElementInfo? Clicked { get; set; }
 
     public void Reset()
     {
         HeldKeys.Clear();
         TypedSinceEnter.Clear();
+        Clicked = null;
     }
 }
 
@@ -169,8 +172,11 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
                     return GateDecision.Ask("sensitive-field", $"Fill in \"{target.Name}\", which holds sensitive details", critical: true);
                 if (DenyRules.NeedsAsking(type.Text) is { } ask)
                     return GateDecision.Ask($"ask:{ask.Rule}", $"Type text that {ask.Reason}");
+                // Line breaks in a document or a multi-line box are just lines (a list, a note); elsewhere one can send or run things.
                 if (type.Text.Contains('\n'))
-                    return GateDecision.Ask("multiline", "Type several lines (a line break can send or run things)");
+                    return target is not null && IsLineEditor(target)
+                        ? GateDecision.Allow("document-lines", "Lines of text into a document")
+                        : GateDecision.Ask("multiline", "Type several lines (a line break can send or run things)");
                 if (target is not null && IsFastPathField(target))
                     return GateDecision.Allow("fast-path", "Plain text into a named field");
                 return null;
@@ -248,7 +254,7 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
             if (ElementFloor(focus) is { } floor) return floor;
             if (chord.MainKey == "enter" && focus.Has(ElementFlags.TextInput)
                 && !focus.Has(ElementFlags.Search) && !focus.Has(ElementFlags.AddressBar)
-                && focus.Role is not "document")
+                && focus.Role is not "document" && !IsLineEditor(focus))
             {
                 return GateDecision.Ask("enter-in-field", $"Press Enter in \"{focus.Name}\" (this may send it)");
             }
@@ -303,6 +309,19 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
         return null;
     }
 
+    /// <summary>A text editor where Enter starts a new line: a document, or a multi-line box that isn't a chat or message composer.</summary>
+    internal static bool IsLineEditor(ElementInfo e) =>
+        (e.Role == "document" || (e.Has(ElementFlags.TextInput) && e.Has(ElementFlags.MultiLine)))
+        && !e.Has(ElementFlags.ReadOnly)
+        && !RiskVocabulary.HasSensitiveWord(e.Naming)
+        && !LooksLikeComposer(e.Naming);
+
+    private static bool LooksLikeComposer(string naming)
+    {
+        var n = naming.ToLowerInvariant();
+        return n.Contains("message") || n.Contains("reply") || n.Contains("chat") || n.Contains("comment") || n.Contains("prompt");
+    }
+
     private static bool IsFastPathField(ElementInfo e) =>
         e.Has(ElementFlags.TextInput) && !e.Has(ElementFlags.Password) && !e.Has(ElementFlags.InDialog)
         && !e.Has(ElementFlags.ReadOnly) && e.Name.Length > 0
@@ -342,6 +361,33 @@ public sealed class SafetyGate(IDecider decider, IDecider fallback, SafetyOption
     public GateDecision CheckInOrder(Command command, GateDecision assessed, GateContext ctx, GateOrderState state)
     {
         if (assessed.Verdict == Verdict.Deny) return assessed;
+
+        // Lines typed (or Enter pressed) right after clicking into a document: the screen read before the click
+        // didn't know where focus would be, but the click did. A document takes line breaks as lines.
+        if (assessed is { Verdict: Verdict.Confirm, Rule: "multiline" or "focus-unknown" or "enter-in-field" }
+            && state.Clicked is { } clicked && IsLineEditor(clicked)
+            && (command is TypeCommand { Element: null } || command is PressCommand { Chord.MainKey: "enter" }))
+            assessed = GateDecision.Allow("document-lines", "Lines of text into a document");
+
+        var elements = ctx.Snapshot?.Elements ?? ElementTable.Empty;
+        switch (command)
+        {
+            case ClickCommand click:
+                state.Clicked = elements.HitTest(click.At);
+                break;
+            case ElementPressCommand press:
+                state.Clicked = elements[press.Element];
+                break;
+            case FocusCommand focus:
+                state.Clicked = elements[focus.Element];
+                break;
+            case TypeCommand { Element: { } into }:
+                state.Clicked = elements[into];
+                break;
+            case PressCommand { Chord.MainKey: not "enter" } other when !other.Chord.IsModifierOnly && other.Chord.MainKey is "tab" or "escape":
+                state.Clicked = null; // focus moved somewhere else
+                break;
+        }
 
         switch (command)
         {

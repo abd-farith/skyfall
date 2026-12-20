@@ -388,6 +388,12 @@ public sealed class DriveExecutor(ScreenSource screen, AppLauncher launcher, Inp
         if (ctx.Snapshot.App is { } app && !await BringForwardAsync(app.Window, ct).ConfigureAwait(false))
             return ExecResult.Fail($"Couldn't bring {app.DisplayName} to the front");
 
+        // Keys go to whatever window is in front. If that isn't the app anymore (a pop-up, a chat window, a
+        // notification took focus), typing would land there, and Enter could send it: don't.
+        if (command is TypeCommand or PressCommand or HoldKeyCommand && ctx.Snapshot.App is { Window: not 0 } front
+            && !InFront(front.Window))
+            return ExecResult.Fail($"Another window came to the front, so I didn't type into it. {front.DisplayName} has to be in front first");
+
         switch (command)
         {
             case ClickCommand click:
@@ -473,6 +479,14 @@ public sealed class DriveExecutor(ScreenSource screen, AppLauncher launcher, Inp
         GetWindowThreadProcessId(root, out var pid);
         if (pid == app.ProcessId || WindowFacts.IsOwn(root)) return null;
         return ExecResult.Fail("Another app's window covers that spot, and Private mode only acts in the app you picked");
+    }
+
+    /// <summary>True when <paramref name="hwnd"/> (or a dialog or pop-up it owns) has the keyboard.</summary>
+    private static bool InFront(nint hwnd)
+    {
+        var fg = GetForegroundWindow();
+        return fg == hwnd || GetAncestor(fg, GA_ROOT) == hwnd || Win32Window.ForegroundRoot() == hwnd
+               || GetAncestor(hwnd, GA_ROOTOWNER) == Win32Window.ForegroundRoot();
     }
 
     private static async Task<bool> BringForwardAsync(nint hwnd, CancellationToken ct)

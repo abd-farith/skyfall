@@ -298,4 +298,37 @@ public class ApprovalTests
         var critical = new ApprovalCountdown(TimeSpan.FromSeconds(60), proceedOnTimeout: false);
         Assert.Equal(ApprovalAnswer.Yes, critical.Decide(true));
     }
+
+    [Fact]
+    public async Task Lines_into_a_document_just_go()
+    {
+        var doc = Fake.Ctx(AgentMode.Drive, Fake.Snapshot(Fake.El(1, "document", "Text editor", ElementFlags.TextInput | ElementFlags.MultiLine | ElementFlags.Focused)));
+        var typed = await Assess("type \"Spaghetti\nPasta sauce\nParmesan\"", doc);
+        Assert.Equal(Verdict.Allow, typed.Verdict);
+        var enter = await Assess("press enter", doc);
+        Assert.NotEqual("enter-in-field", enter.Rule);
+    }
+
+    [Fact]
+    public async Task Lines_into_a_message_box_still_ask()
+    {
+        var chat = Fake.Ctx(AgentMode.Drive, Fake.Snapshot(Fake.El(1, "edit", "Type a message", ElementFlags.TextInput | ElementFlags.MultiLine | ElementFlags.Focused)));
+        var typed = await Assess("type \"hi\nthere\"", chat);
+        Assert.Equal("multiline", typed.Rule);
+    }
+
+    [Fact]
+    public async Task Lines_after_clicking_into_a_document_just_go()
+    {
+        // The screen was read before the click: nothing had focus yet.
+        var snap = Fake.Snapshot(Fake.El(1, "document", "Text editor", ElementFlags.TextInput | ElementFlags.MultiLine));
+        var ctx = Fake.Ctx(AgentMode.Drive, snap);
+        var gate = Gate();
+        var state = new GateOrderState();
+        var click = Fake.Cmd("click 140 112"); // inside #1 (100,100 80x24)
+        gate.CheckInOrder(click, await gate.AssessAsync(click, ctx, default), ctx, state);
+        var type = Fake.Cmd("type \"Spaghetti\nPasta sauce\"");
+        var d = gate.CheckInOrder(type, await gate.AssessAsync(type, ctx, default), ctx, state);
+        Assert.Equal(Verdict.Allow, d.Verdict);
+    }
 }
