@@ -1,0 +1,100 @@
+# Cuts a release: push a tag like v0.2.0 (or v0.2.0-beta.1 for a pre-release).
+# Builds a self-contained win-x64 Skyfall, runs the unit tests, packs it with Velopack (build/pack.ps1) and
+# publishes a GitHub Release with Skyfall-Setup.exe plus the update feed (releases.win.json and the nupkgs)
+# that installed copies check. Run it by hand (Actions > Release > Run workflow) to build the installer as a
+# workflow artifact without releasing anything.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build. Nothing is released; the installer is kept as a workflow artifact."
+        required: true
+        default: "0.0.0-test"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Version
+        id: version
+        shell: pwsh
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $v = if ($env:EVENT -eq 'push') { $env:REF_NAME.TrimStart('v') } else { $env:INPUT_VERSION }
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Not a version: $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "pre=$(if ($v.Contains('-')) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+
+      # Unit tests only: Skyfall.Windows.Tests drive a real app and need an interactive desktop; run them locally.
+      - name: Unit tests
+        run: dotnet test tests\Skyfall.Core.Tests -c Release
+
+      - name: Restore vpk
+        run: dotnet tool restore
+
+      # The previous release lets vpk build a small delta update and carry the feed forward.
+      # On the very first release there is nothing to download, which is fine.
+      - name: Download previous release
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: dotnet vpk download github --repoUrl https://github.com/${{ github.repository }} -o artifacts\Releases --token ${{ secrets.GITHUB_TOKEN }}
+
+      # Unsigned until a code-signing certificate is set up; SIGN_PARAMS (signtool arguments) turns signing on.
+      - name: Publish and pack
+        shell: pwsh
+        env:
+          SIGN_PARAMS: ${{ secrets.SIGN_PARAMS }}
+        run: ./build/pack.ps1 -Version "${{ steps.version.outputs.version }}" -Output artifacts\Releases -SignParams "$env:SIGN_PARAMS"
+
+      - name: Keep the installer (manual run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyfall-${{ steps.version.outputs.version }}
+          path: artifacts/Releases
+          retention-days: 7
+
+      - name: Publish the GitHub Release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRE: ${{ steps.version.outputs.pre }}
+        run: |
+          $upload = @('vpk', 'upload', 'github', '--repoUrl', 'https://github.com/${{ github.repository }}',
+            '-o', 'artifacts\Releases', '--token', $env:GH_TOKEN, '--publish',
+            '--releaseName', "Skyfall $env:VERSION", '--tag', "v$env:VERSION")
+          if ($env:PRE -eq 'true') { $upload += '--pre' }
+          dotnet @upload
+          if ($LASTEXITCODE -ne 0) { throw "vpk upload failed" }
+
+          # One clearly named download for people; the update feed doesn't use the installer.
+          Copy-Item artifacts\Releases\SkyfallApp-win-Setup.exe artifacts\Skyfall-Setup.exe
+          gh release upload "v$env:VERSION" artifacts\Skyfall-Setup.exe --clobber --repo ${{ github.repository }}
+          if ($LASTEXITCODE -ne 0) { throw "uploading Skyfall-Setup.exe failed" }
+          gh release delete-asset "v$env:VERSION" SkyfallApp-win-Setup.exe --yes --repo ${{ github.repository }}
