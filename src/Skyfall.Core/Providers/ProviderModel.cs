@@ -162,3 +162,31 @@ public sealed class MemoryKeyStore : IKeyStore
     public void Set(string keyName, string value) => _keys[keyName] = value;
     public void Remove(string keyName) => _keys.Remove(keyName);
 }
+
+/// <summary>What a saved key is used for, so Model &amp; keys can group keys by use and say so on each card.</summary>
+public static class KeyUses
+{
+    public const string Planning = "planning";
+    public const string SpeechToText = "speech-to-text";
+    public const string SpokenReplies = "spoken replies";
+
+    public static IReadOnlyList<string> For(VendorInfo vendor)
+    {
+        var uses = new List<string>();
+        if (Vendors.Planners.Contains(vendor)) uses.Add(Planning);
+        if (vendor.SpeechModel is not null) uses.Add(SpeechToText);
+        if (vendor == Vendors.Gemini || vendor == Vendors.Groq) uses.Add(SpokenReplies);
+        return uses;
+    }
+
+    /// <summary>A key that can't plan, only listen or speak (Groq).</summary>
+    public static bool IsVoiceOnly(VendorInfo vendor) => !For(vendor).Contains(Planning) && For(vendor).Count > 0;
+
+    /// <summary>"Used for planning, speech-to-text and spoken replies."</summary>
+    public static string Sentence(VendorInfo vendor) => For(vendor) switch
+    {
+        [] => "",
+        [var one] => $"Used for {one}.",
+        var many => $"Used for {string.Join(", ", many.Take(many.Count - 1))} and {many[^1]}.",
+    };
+}
