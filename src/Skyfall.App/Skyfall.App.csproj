@@ -9,7 +9,13 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\skyfall.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Our own Main (App.xaml.cs) so Velopack's install/update hooks run before WPF starts. -->
+    <StartupObject>Skyfall.App.App</StartupObject>
   </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Skyfall.Core\Skyfall.Core.csproj" />
     <ProjectReference Include="..\Skyfall.Windows\Skyfall.Windows.csproj" />
@@ -19,6 +25,8 @@
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
     <!-- AI tools (MCP): the official C# SDK, streamable HTTP hosted in-process on 127.0.0.1. -->
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <!-- Installer and quiet updates. Keep vpk in .config/dotnet-tools.json on the same version. -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
