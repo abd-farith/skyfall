@@ -135,7 +135,29 @@ public sealed class InputDriver
         Send([.. inputs]);
     }
 
-    public async Task TypeAsync(string text, CancellationToken ct)
+    /// <summary>Between letters when they have to be typed one by one: slow enough that apps don't drop or repeat them.</summary>
+    public static readonly TimeSpan SafeTypeDelay = TimeSpan.FromMilliseconds(25);
+
+    /// <summary>
+    /// Enters text where the keyboard focus is. More than a few characters are pasted in one go (the clipboard is
+    /// put back right after): sent fast one by one, letters get dropped or repeated by some apps (Windows 11
+    /// Notepad). When the clipboard can't be borrowed, the letters are typed at a pace those apps keep up with.
+    /// </summary>
+    public async Task EnterTextAsync(string text, CancellationToken ct)
+    {
+        if (text.Length > 3 && ClipboardText.Lend(text.Replace("\r\n", "\n").Replace("\n", "\r\n")))
+        {
+            await Task.Delay(30, ct).ConfigureAwait(false);
+            Press(KeyChord.Parse("ctrl+v"));
+            await Task.Delay(200, ct).ConfigureAwait(false); // let the app take it in before the next step
+            return;
+        }
+        await TypeAsync(text, ct, text.Length > 3 && TypeDelay < SafeTypeDelay ? SafeTypeDelay : TypeDelay).ConfigureAwait(false);
+    }
+
+    public Task TypeAsync(string text, CancellationToken ct) => TypeAsync(text, ct, TypeDelay);
+
+    private async Task TypeAsync(string text, CancellationToken ct, TimeSpan delay)
     {
         for (var i = 0; i < text.Length; i++)
         {
@@ -150,7 +172,7 @@ public sealed class InputDriver
                 Send(Unicode(c, false), Unicode(low, false), Unicode(c, true), Unicode(low, true));
             }
             else Send(Unicode(c, false), Unicode(c, true));
-            if (TypeDelay > TimeSpan.Zero) await Task.Delay(TypeDelay, ct).ConfigureAwait(false);
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, ct).ConfigureAwait(false);
         }
     }
 

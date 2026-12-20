@@ -128,6 +128,47 @@ public sealed class FixtureTests : IAsyncLifetime
         Assert.Equal("", ReadLabel("SentLabel"));
     }
 
+    [Fact]
+    public async Task Drive_enters_several_lines_whole_and_gives_the_clipboard_back()
+    {
+        var source = Source();
+        var drive = new DriveExecutor(source, new AppLauncher(), new Skyfall.Windows.Input.InputDriver(), () => false);
+        var decider = new HeuristicDecider();
+        var runner = new AgentRunner(source, _ => drive, new Broker(true), new SafetyGate(decider, decider), decider, new AgentEventHub(),
+            _ => new DemoProvider(), new AllowAll(), EmptyContextSource.Instance, () => new AgentOptions { SettleTimeout = TimeSpan.FromMilliseconds(200) });
+        var snap = await source.SnapshotAsync(new SnapshotOptions(), default);
+        var message = snap.Elements.Elements.First(e => e.Name == "Message" && e.Role == "edit").Number;
+        OnSta(() => System.Windows.Clipboard.SetText("what you copied"));
+
+        const string lines = "Pasta Night Shopping List\nSpaghetti\nCanned crushed tomatoes\nGarlic\nParmesan cheese";
+        var result = await runner.RunAsync(new TaskRequest("write the list", AgentMode.Drive, Lines: [$"focus #{message}", $"type \"{lines.Replace("\n", "\\n")}\""]));
+
+        Assert.True(result.Outcome == TaskOutcome.Completed,
+            result.Summary + " | " + string.Join(" | ", result.Steps.Select(s => $"{s.Line}: {s.State} {s.Message}")));
+        Assert.Equal(lines, ReadValue("Message").Replace("\r\n", "\n"));
+        await Task.Delay(Skyfall.Windows.Input.ClipboardText.RestoreAfter + TimeSpan.FromMilliseconds(700));
+        Assert.Equal("what you copied", OnSta(System.Windows.Clipboard.GetText));
+    }
+
+    private static T OnSta<T>(Func<T> work)
+    {
+        T result = default!;
+        var t = new Thread(() => result = work());
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        return result;
+    }
+
+    private static void OnSta(Action work) => OnSta(() => { work(); return 0; });
+
+    private string ReadValue(string name)
+    {
+        using var automation = new UIA3Automation();
+        var window = automation.FromHandle(_app!.Window);
+        return window.FindFirstDescendant(cf => cf.ByName(name).And(cf.ByControlType(FlaUI.Core.Definitions.ControlType.Edit)))?.AsTextBox().Text ?? "<missing>";
+    }
+
     private static string Describe(nint hwnd) =>
         WindowFacts.Describe(hwnd) is { } a ? $"{hwnd} {a.ProcessName} \"{a.WindowTitle}\" pid {a.ProcessId}" : $"{hwnd} (none)";
 
