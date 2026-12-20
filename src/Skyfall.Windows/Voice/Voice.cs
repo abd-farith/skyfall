@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using Skyfall.Core.Data;
@@ -194,51 +193,22 @@ public sealed class Microphone : IDisposable
 /// Whisper.net. The voice never leaves the PC. Uses the GPU when it can (CUDA when NVIDIA's CUDA
 /// runtime is installed, otherwise Vulkan with just the graphics driver) and falls back to the CPU.
 /// </summary>
-public sealed partial class LocalWhisper : ISpeechToText, IDisposable
+public sealed partial class LocalWhisper : ILocalSpeech
 {
-    public sealed record Model(string Id, string Name, string Blurb, long Bytes, string Url, string Sha256, bool Legacy = false)
-    {
-        public string Size => Bytes >= 1_000_000_000 ? $"{Bytes / 1_000_000_000.0:0.0} GB" : $"{Bytes / 1_000_000} MB";
-    }
-
-    // All pinned to one revision of the official whisper.cpp model repository and checked by SHA-256.
-    private const string Repo = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
-
-    public static readonly Model LargeV3Turbo = new(
-        "large-v3-turbo", "Whisper Large v3 Turbo",
-        "Recommended. Nearly as accurate as Large v3 and several times faster. 99 languages.",
-        1_624_555_275, Repo + "ggml-large-v3-turbo.bin",
-        "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69");
-
-    public static readonly Model LargeV3 = new(
-        "large-v3", "Whisper Large v3",
-        "The most accurate. Slower, and best with a graphics card. 99 languages.",
-        3_095_033_483, Repo + "ggml-large-v3.bin",
-        "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2");
-
-    public static readonly Model Base = new(
-        "base", "Whisper Base",
-        "Small and fast, but often mishears. Kept only if you already downloaded it.",
-        147_951_465, Repo + "ggml-base.bin",
-        "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", Legacy: true);
-
-    /// <summary>Best first. The default download is the first one.</summary>
-    public static IReadOnlyList<Model> Models { get; } = [LargeV3Turbo, LargeV3, Base];
-
-    public static Model Default => LargeV3Turbo;
-
     private static readonly object RuntimeLock = new();
     private static bool _runtimeConfigured;
 
-    private readonly Model _model;
+    private readonly SpeechModel _model;
     private Task<WhisperFactory>? _factory;
 
-    private LocalWhisper(Model model) => _model = model;
+    internal LocalWhisper(SpeechModel model) => _model = model;
 
-    public Model Current => _model;
+    public SpeechModel Current => _model;
 
-    /// <summary>"NVIDIA GPU (CUDA)", "GPU (Vulkan)" or "CPU" once the model has loaded; null before.</summary>
-    public static string? Accelerator { get; private set; }
+    /// <summary>"NVIDIA GPU (CUDA)", "GPU (Vulkan)" or "CPU" once a Whisper model has loaded; null before.</summary>
+    public static string? LoadedOn { get; private set; }
+
+    string? ILocalSpeech.Accelerator => LoadedOn;
 
     /// <summary>Which GPU to use: -1 picks automatically (a discrete card over integrated graphics) on the next load.</summary>
     public static int GpuDevice { get; set; } = -1;
@@ -248,21 +218,7 @@ public sealed partial class LocalWhisper : ISpeechToText, IDisposable
 
     public string? Company => null;
 
-    public string Name => $"On this PC ({_model.Name}{(Accelerator is { } a ? $", {a}" : "")})";
-
-    public static string PathFor(Model m) => System.IO.Path.Combine(SkyfallPaths.Models, $"ggml-{m.Id}.bin");
-
-    public static bool IsInstalled(Model m) => File.Exists(PathFor(m));
-
-    public static Model? Find(string id) => Models.FirstOrDefault(m => m.Id == id);
-
-    /// <summary>The chosen model if it is downloaded, otherwise the best one that is.</summary>
-    public static LocalWhisper? TryLoad(string id)
-    {
-        var chosen = Find(id);
-        var pick = chosen is not null && IsInstalled(chosen) ? chosen : Models.FirstOrDefault(IsInstalled);
-        return pick is null ? null : new LocalWhisper(pick);
-    }
+    public string Name => $"On this PC ({_model.Name}{(LoadedOn is { } a ? $", {a}" : "")})";
 
     /// <summary>
     /// Loads the model and runs one second of silence through it, so the GPU compiles its shaders now
@@ -290,7 +246,7 @@ public sealed partial class LocalWhisper : ISpeechToText, IDisposable
         using var log = LogProvider.AddLogger(Collect);
 
         WhisperFactory Create(int device) =>
-            WhisperFactory.FromPath(PathFor(_model), new WhisperFactoryOptions { UseGpu = true, GpuDevice = Math.Max(0, device) });
+            WhisperFactory.FromPath(LocalSpeech.PathFor(_model, _model.Files[0]), new WhisperFactoryOptions { UseGpu = true, GpuDevice = Math.Max(0, device) });
 
         WhisperFactory factory;
         try
@@ -324,7 +280,7 @@ public sealed partial class LocalWhisper : ISpeechToText, IDisposable
 
         string? deviceName;
         lock (devices) deviceName = devices.FirstOrDefault(d => d.Index == used).Name;
-        Accelerator = RuntimeOptions.LoadedLibrary switch
+        LoadedOn = RuntimeOptions.LoadedLibrary switch
         {
             RuntimeLibrary.Cuda => "NVIDIA GPU (CUDA)",
             RuntimeLibrary.Vulkan => deviceName is { Length: > 0 } ? $"{ShortGpuName(deviceName)} (Vulkan)" : "GPU (Vulkan)",
@@ -369,67 +325,6 @@ public sealed partial class LocalWhisper : ISpeechToText, IDisposable
         var result = text.ToString().Trim();
         // Whisper writes these for silence or noise.
         return result is "[BLANK_AUDIO]" or "(silence)" or "[Music]" or "[ Silence ]" ? "" : result;
-    }
-
-    /// <summary>
-    /// Downloads a model, resuming a partial download, and checks its SHA-256 before it is used.
-    /// Progress is 0–1.
-    /// </summary>
-    public static async Task DownloadAsync(Model m, IProgress<double> progress, CancellationToken ct)
-    {
-        Directory.CreateDirectory(SkyfallPaths.Models);
-        var final = PathFor(m);
-        var partial = final + ".part";
-        var have = File.Exists(partial) ? new FileInfo(partial).Length : 0;
-        if (have > m.Bytes) { File.Delete(partial); have = 0; }
-
-        if (have < m.Bytes)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, m.Url);
-            if (have > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(have, null);
-            using var response = await Skyfall.Core.Providers.Http.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var resumed = response.StatusCode == System.Net.HttpStatusCode.PartialContent;
-            if (!resumed) have = 0; // the server sent the whole file again
-            await using var src = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await using var dst = new FileStream(partial, resumed ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
-            var buffer = new byte[1 << 20];
-            long done = have;
-            int read;
-            var lastReport = 0L;
-            while ((read = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                done += read;
-                if (done - lastReport > 4 << 20 || done == m.Bytes)
-                {
-                    progress.Report(Math.Min(1, (double)done / m.Bytes));
-                    lastReport = done;
-                }
-            }
-        }
-
-        progress.Report(1);
-        await using (var check = File.OpenRead(partial))
-        {
-            var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(check, ct).ConfigureAwait(false));
-            if (hash != m.Sha256)
-            {
-                check.Close();
-                File.Delete(partial);
-                throw new InvalidOperationException("The downloaded model didn't match its checksum, so it was deleted. Try again.");
-            }
-        }
-        File.Move(partial, final, overwrite: true);
-    }
-
-    /// <summary>Bytes of a paused download, so the UI can offer "Resume".</summary>
-    public static long PartialBytes(Model m) => File.Exists(PathFor(m) + ".part") ? new FileInfo(PathFor(m) + ".part").Length : 0;
-
-    public static void Remove(Model m)
-    {
-        if (File.Exists(PathFor(m))) File.Delete(PathFor(m));
-        if (File.Exists(PathFor(m) + ".part")) File.Delete(PathFor(m) + ".part");
     }
 
     public void Dispose()

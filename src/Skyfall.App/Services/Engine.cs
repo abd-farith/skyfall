@@ -50,7 +50,7 @@ public sealed class Engine : IDisposable
     private readonly DriveExecutor _drive;
     private readonly AgentRunner _runner;
     private readonly ProviderFactory _providers;
-    private LocalWhisper? _whisper;
+    private ILocalSpeech? _local;
     private AgentMode _runningMode;
 
     private readonly TakeoverGuard _takeover = new();
@@ -124,8 +124,8 @@ public sealed class Engine : IDisposable
         // On-device speech: reuse the GPU picked last time, remember a new pick, and load the model
         // shortly after start so the first time you talk isn't slowed by it.
         // Older installs chose the small Base model; move them to a large-v3 model once one is downloaded.
-        if (LocalWhisper.Find(Settings.Current.LocalSpeechModel) is { Legacy: true }
-            && LocalWhisper.Models.FirstOrDefault(m => !m.Legacy && LocalWhisper.IsInstalled(m)) is { } better)
+        if (SpeechModels.Find(Settings.Current.LocalSpeechModel) is { Legacy: true }
+            && SpeechModels.All.FirstOrDefault(m => !m.Legacy && LocalSpeech.IsInstalled(m)) is { } better)
             Settings.Update(s => s.LocalSpeechModel = better.Id);
         LocalWhisper.GpuDevice = Settings.Current.SpeechGpuDevice;
         LocalWhisper.GpuChosen += index =>
@@ -300,12 +300,12 @@ public sealed class Engine : IDisposable
     // ---- voice -----------------------------------------------------------------------
 
     public SpeechChoice.Choice SpeechEngineChoice() =>
-        SpeechChoice.Pick(Settings.Current, Keys, () => _whisper ??= LocalWhisper.TryLoad(Settings.Current.LocalSpeechModel));
+        SpeechChoice.Pick(Settings.Current, Keys, () => _local ??= LocalSpeech.TryLoad(Settings.Current.LocalSpeechModel));
 
     public void ResetLocalSpeech()
     {
-        _whisper?.Dispose();
-        _whisper = null;
+        _local?.Dispose();
+        _local = null;
     }
 
     /// <summary>Use this downloaded model for voice from now on (and load it in the background).</summary>
@@ -325,14 +325,17 @@ public sealed class Engine : IDisposable
     {
         try
         {
-            if (SpeechEngineChoice().Engine is LocalWhisper local) _ = local.WarmUpAsync();
+            if (SpeechEngineChoice().Engine is ILocalSpeech local) _ = local.WarmUpAsync();
         }
         catch { /* best effort */ }
     }
 
     /// <summary>The on-device model voice will use, if one is downloaded.</summary>
-    public LocalWhisper.Model? ActiveLocalModel =>
-        (_whisper ??= LocalWhisper.TryLoad(Settings.Current.LocalSpeechModel))?.Current;
+    public SpeechModel? ActiveLocalModel =>
+        (_local ??= LocalSpeech.TryLoad(Settings.Current.LocalSpeechModel))?.Current;
+
+    /// <summary>What the on-device model runs on, once it has loaded.</summary>
+    public string? LocalAccelerator => _local?.Accelerator;
 
     /// <summary>Opens the microphone. Returns a problem in plain words, or null.</summary>
     public string? StartListening()
@@ -343,7 +346,7 @@ public sealed class Engine : IDisposable
         if (choice.Engine.Company is { } c && !Settings.HasConsent(c))
             return $"Voice goes to {c} for transcription. Open Skyfall and accept sharing with {c} first.";
         // Load the on-device model while the user is still speaking, so the first clip isn't slowed by it.
-        if (choice.Engine is LocalWhisper local) _ = local.WarmUpAsync();
+        if (choice.Engine is ILocalSpeech local) _ = local.WarmUpAsync();
         try
         {
             Microphone.Start(Settings.Current.Microphone);
@@ -365,7 +368,7 @@ public sealed class Engine : IDisposable
     public async Task<string?> InterimTranscriptAsync()
     {
         if (!Microphone.IsRecording || _interim is { IsCompleted: false }) return null;
-        if (SpeechEngineChoice().Engine is not LocalWhisper local) return null;
+        if (SpeechEngineChoice().Engine is not ILocalSpeech local) return null;
         var clip = Microphone.Peek();
         if (clip is null || clip.Duration < TimeSpan.FromMilliseconds(800) || clip.Peak() < Skyfall.Core.Voice.AudioClip.SilencePeak) return null;
         clip = clip.Louder();
@@ -426,7 +429,7 @@ public sealed class Engine : IDisposable
         Foreground.Dispose();
         Microphone.Dispose();
         Speaker.Dispose();
-        _whisper?.Dispose();
+        _local?.Dispose();
         _uia.Dispose();
         History.Dispose();
     }

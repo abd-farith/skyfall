@@ -22,17 +22,17 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
             output.WriteLine("Skipped: set SKYFALL_SPEECH_TEST=1 to run (downloads the model the first time).");
             return;
         }
-        var model = LocalWhisper.Find(Environment.GetEnvironmentVariable("SKYFALL_SPEECH_MODEL") ?? LocalWhisper.Default.Id) ?? LocalWhisper.Default;
+        var model = ChosenModel();
 
-        if (!LocalWhisper.IsInstalled(model))
+        if (!LocalSpeech.IsInstalled(model))
         {
             var watch = Stopwatch.StartNew();
-            await LocalWhisper.DownloadAsync(model, new Progress<double>(), CancellationToken.None);
+            await LocalSpeech.DownloadAsync(model, new Progress<double>(), CancellationToken.None);
             output.WriteLine($"Downloaded {model.Name} ({model.Size}) in {watch.Elapsed.TotalSeconds:0} s and verified its SHA-256.");
         }
 
         var clip = await SpeakAsync(Sentence);
-        using var whisper = LocalWhisper.TryLoad(model.Id)!;
+        using var whisper = LocalSpeech.TryLoad(model.Id)!;
         Assert.Equal(model.Id, whisper.Current.Id);
 
         var load = Stopwatch.StartNew();
@@ -42,7 +42,7 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
         var text = await whisper.TranscribeAsync(clip, "auto", CancellationToken.None);
         run.Stop();
 
-        output.WriteLine($"Model: {model.Name} on {LocalWhisper.Accelerator}");
+        output.WriteLine($"Model: {model.Name} on {whisper.Accelerator}");
         output.WriteLine($"Load: {load.Elapsed.TotalSeconds:0.0} s · transcribe {clip.Duration.TotalSeconds:0.0} s of speech: {run.Elapsed.TotalSeconds:0.00} s");
         output.WriteLine($"Heard: {text}");
 
@@ -61,8 +61,8 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
             output.WriteLine("Skipped: set SKYFALL_SPEECH_TEST=1 to run.");
             return;
         }
-        var model = LocalWhisper.Find(Environment.GetEnvironmentVariable("SKYFALL_SPEECH_MODEL") ?? LocalWhisper.Default.Id) ?? LocalWhisper.Default;
-        if (!LocalWhisper.IsInstalled(model))
+        var model = ChosenModel();
+        if (!LocalSpeech.IsInstalled(model))
         {
             output.WriteLine($"Skipped: {model.Name} isn't downloaded.");
             return;
@@ -93,7 +93,7 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
         Assert.Contains(events, e => e.Item1 == VoiceActivity.Event.SpeechStarted);
         Assert.Contains(events, e => e.Item1 == VoiceActivity.Event.SpeechEnded);
 
-        using var whisper = LocalWhisper.TryLoad(model.Id)!;
+        using var whisper = LocalSpeech.TryLoad(model.Id)!;
         var text = await whisper.TranscribeAsync(clip.Louder(), "auto", CancellationToken.None);
         output.WriteLine($"Heard: {text}");
         var words = Normalize(Sentence).Split(' ');
@@ -109,13 +109,13 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
             output.WriteLine("Skipped: set SKYFALL_SPEECH_TEST=1 to run.");
             return;
         }
-        var model = LocalWhisper.Find(Environment.GetEnvironmentVariable("SKYFALL_SPEECH_MODEL") ?? LocalWhisper.Default.Id) ?? LocalWhisper.Default;
-        if (!LocalWhisper.IsInstalled(model))
+        var model = ChosenModel();
+        if (!LocalSpeech.IsInstalled(model))
         {
             output.WriteLine($"Skipped: {model.Name} isn't downloaded.");
             return;
         }
-        using var whisper = LocalWhisper.TryLoad(model.Id)!;
+        using var whisper = LocalSpeech.TryLoad(model.Id)!;
         var random = new Random(7);
         var failures = new List<string>();
         foreach (var (name, make) in new (string, Func<int, double>)[]
@@ -141,6 +141,10 @@ public sealed class SpeechModelTests(ITestOutputHelper output)
         }
         Assert.True(failures.Count == 0, "Noise became words: " + string.Join("; ", failures));
     }
+
+    /// <summary>SKYFALL_SPEECH_MODEL (a model id such as large-v3), or the default download.</summary>
+    private static SpeechModel ChosenModel() =>
+        SpeechModels.Find(Environment.GetEnvironmentVariable("SKYFALL_SPEECH_MODEL")) ?? SpeechModels.Default;
 
     private static AudioClip Scale(AudioClip clip, double gain)
     {

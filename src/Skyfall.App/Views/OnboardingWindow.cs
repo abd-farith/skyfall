@@ -6,6 +6,7 @@ using Skyfall.App.Services;
 using Skyfall.Core.Agent;
 using Skyfall.Core.Data;
 using Skyfall.Core.Providers;
+using Skyfall.Core.Voice;
 using Skyfall.Windows.Platform;
 using Skyfall.Windows.Voice;
 using Wpf.Ui.Controls;
@@ -210,7 +211,7 @@ public sealed class OnboardingWindow : FluentWindow
         var s = _engine.Settings.Current;
         var shortcut = Skyfall.Core.Commands.KeyChord.TryParse(s.TalkShortcut, out var c) ? c.Display : s.TalkShortcut;
         var choice = _engine.SpeechEngineChoice();
-        var model = LocalWhisper.Default;
+        var model = SpeechModels.Default;
         var downloads = _engine.Downloads;
         var progress = new ProgressBar { Width = 320, Height = 4, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
         var status = Ui.Caption(choice.Engine is { } e ? $"Voice is ready: {e.Name}." : "");
@@ -218,7 +219,7 @@ public sealed class OnboardingWindow : FluentWindow
         void Show()
         {
             var job = downloads.Running(model);
-            var installed = LocalWhisper.IsInstalled(model);
+            var installed = LocalSpeech.IsInstalled(model);
             download.Visibility = installed || job is not null ? Visibility.Collapsed : Visibility.Visible;
             progress.Visibility = job is not null ? Visibility.Visible : Visibility.Collapsed;
             if (job is not null)
@@ -228,9 +229,9 @@ public sealed class OnboardingWindow : FluentWindow
             }
             else if (installed) status.Text = "Downloaded. Your voice stays on this PC.";
             else if (downloads.LastError(model) is { } err) status.Text = err;
-            else if (LocalWhisper.PartialBytes(model) > 0) download.Content = "Resume download";
+            else if (LocalSpeech.PartialBytes(model) > 0) download.Content = "Resume download";
         }
-        void OnChanged(LocalWhisper.Model m) { if (m == model) Show(); }
+        void OnChanged(SpeechModel m) { if (m == model) Show(); }
         downloads.Changed += OnChanged;
         Closed += (_, _) => downloads.Changed -= OnChanged;
         Show();

@@ -8,6 +8,7 @@ using Skyfall.App.Services;
 using Skyfall.Core.Agent;
 using Skyfall.Core.Data;
 using Skyfall.Core.Providers;
+using Skyfall.Core.Voice;
 using Skyfall.Windows.Input;
 using Skyfall.Windows.Platform;
 using Skyfall.Windows.Voice;
@@ -93,7 +94,7 @@ public sealed class SettingsWindow : FluentWindow
         root.Children.Add(body);
         Content = root;
         _nav.SelectedIndex = 0;
-        void OnDownload(LocalWhisper.Model m)
+        void OnDownload(SpeechModel m)
         {
             if (_nav.SelectedItem is not ListBoxItem { Tag: "voice" }) return;
             // Progress updates the row in place; starting, finishing or failing rebuilds the page.
@@ -331,16 +332,16 @@ public sealed class SettingsWindow : FluentWindow
         var list = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         _progressViews.Clear();
         var active = _engine.ActiveLocalModel;
-        foreach (var m in LocalWhisper.Models)
+        foreach (var m in SpeechModels.All)
         {
-            var installed = LocalWhisper.IsInstalled(m);
+            var installed = LocalSpeech.IsInstalled(m);
             if (m.Legacy && !installed) continue;
             var job = _engine.Downloads.Running(m);
-            var partial = LocalWhisper.PartialBytes(m);
+            var partial = LocalSpeech.PartialBytes(m);
             var isActive = installed && active?.Id == m.Id;
 
             var title = Ui.Horizontal(Ui.Text(m.Name, strong: true));
-            if (m == LocalWhisper.Default) title.Children.Add(Tag("Recommended"));
+            if (m == SpeechModels.Default) title.Children.Add(Tag("Recommended"));
             if (isActive) title.Children.Add(Tag("In use"));
             var body = Ui.Vertical(title, Ui.Caption($"{m.Blurb} {m.Size}."));
 
@@ -348,7 +349,7 @@ public sealed class SettingsWindow : FluentWindow
             string tone;
             if (job is not null) { status = $"Downloading… {job.Progress:P0} of {m.Size}"; tone = "Info"; }
             else if (_engine.Downloads.LastError(m) is { } err) { status = err; tone = "Bad"; }
-            else if (isActive) { status = LocalWhisper.Accelerator is { } a ? $"In use, running on the {a}." : "In use. It loads the first time you talk."; tone = "Good"; }
+            else if (isActive) { status = _engine.LocalAccelerator is { } a ? $"In use, running on the {a}." : "In use. It loads the first time you talk."; tone = "Good"; }
             else if (installed) { status = "Downloaded."; tone = "Good"; }
             else if (partial > 0) { status = $"Paused at {(double)partial / m.Bytes:P0}."; tone = "Warn"; }
             else { status = "Not downloaded."; tone = "Muted"; }
@@ -376,7 +377,7 @@ public sealed class SettingsWindow : FluentWindow
                 buttons.Children.Add(Ui.Button("Remove", () =>
                 {
                     if (isActive) _engine.ResetLocalSpeech();
-                    try { LocalWhisper.Remove(m); }
+                    try { LocalSpeech.Remove(m); }
                     catch (IOException) { System.Windows.MessageBox.Show(this, "The model is in use. Try again in a moment.", "Remove model"); }
                     Refresh();
                 }, ControlAppearance.Transparent));
