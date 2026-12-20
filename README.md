@@ -206,6 +206,7 @@ Everything not covered by a rule is judged by a small, fast **decision model** t
 | Your request, your app notes for that app, your memory items | your planner's company | with each turn |
 | The step and screenshot, for the risk check | your decision model's company (usually the same) | per risky step |
 | Your voice | only if you use cloud speech-to-text (OpenAI, Groq or Gemini) | per push-to-talk clip |
+| The text of each spoken reply | only if you pick a Gemini or Groq voice for spoken replies (Google or Groq) | per reply read aloud |
 
 Skyfall asks once before sending anything to a company, and asks again if you switch to a new one. Withdraw consent any time in **Settings › Privacy & memory**. With a local model and on-device speech, **nothing leaves the PC at all**.
 
@@ -259,7 +260,12 @@ ollama pull qwen3-vl:8b
   - **Automatic** (default): on-device if downloaded, otherwise the first cloud key found.
 - **Language**: `auto`, or a code such as `en`, `es`, `fr`, `de`, `hi`. Whisper and Parakeet detect the language by themselves with `auto`; Canary uses it as described above.
 - Saying just **"stop"** (or "cancel", "para", "arrête", "stopp", "रुको") stops the running task.
-- **Spoken replies** (off by default) use Windows' built-in voices: offline and free. Esc stops them.
+- **Spoken replies** (off by default) read the answer aloud as it appears. Pick the voice in **Settings › Voice**:
+  - **Windows' built-in voices** (default): offline and free.
+  - **Gemini** (`gemini-3.8-flash-lite-tts`, 8 voices such as Kore and Puck, 100+ languages) when a Gemini key is saved.
+  - **Groq** (Canopy Labs' Orpheus, `canopylabs/orpheus-v1-english`, 6 English voices) when a Groq key is saved.
+
+  A cloud voice sends the reply's text to that company, so it needs the same once-per-company agreement as other cloud calls (Settings › Voice offers it next to the picker). Without the key or the agreement, or if the company's service fails, Skyfall speaks with Windows' voice instead. Replies are spoken a sentence at a time, so speech starts quickly; talking, Esc or the talk shortcut stops them at once, in Live mode too.
 
 Change the shortcut in **Settings › Shortcuts**. The recorder refuses combinations Windows or common apps already use (Ctrl+Space, Win+H, Alt+Tab…) and warns about Ctrl+Alt+letter, which is AltGr on some keyboard layouts.
 

@@ -319,9 +319,42 @@ public sealed class SettingsWindow : FluentWindow
             Ui.Row("Microphone", null, micCombo),
             Ui.Row("Check the level", null, Ui.Horizontal(test, level)),
             Ui.Section("Spoken replies"),
-            Ui.Row("Speak answers out loud", "Uses Windows' built-in voices, on this PC. Esc or the talk shortcut stops it.", Ui.Toggle(S.SpeakReplies, v => Save(s => s.SpeakReplies = v))),
-            Ui.Row("Voice", null, Ui.Combo(new[] { ("Windows default", (string?)null) }.Concat(voices.Select(v => (v, (string?)v))), S.Voice, v => Save(s => s.Voice = v), 300)),
-            Ui.Row("Try it", null, Ui.Button("Play a sample", () => _ = _engine.Speaker.SpeakAsync("Hi, I'm Skyfall. Tell me what to do and I'll do it.", S.Voice, S.SpeechRate))));
+            Ui.Row("Speak answers out loud", "Reads the answer as it appears. Talking, Esc or the talk shortcut stops it.", Ui.Toggle(S.SpeakReplies, v => Save(s => s.SpeakReplies = v))),
+            ReplyVoiceRow(voices),
+            Ui.Row("Try it", null, Ui.Button("Play a sample", () => _engine.Speak("Hi, I'm Skyfall. Tell me what to do and I'll do it.", evenIfOff: true))));
+    }
+
+    /// <summary>
+    /// The one voice picker: Windows voices, and cloud voices for the keys you've saved. Says where the text
+    /// goes, and offers the once-per-company agreement right here when a cloud voice needs it.
+    /// </summary>
+    private UIElement ReplyVoiceRow(IReadOnlyList<string> windowsVoices)
+    {
+        const string windowsDefault = "\u0001windows-default"; // the combo can't select a null value
+        var options = VoiceCatalogue.Options(windowsVoices, _engine.Keys, S.Voice);
+        var combo = Ui.Combo(options.Select(o => (o.Label, o.Setting ?? windowsDefault)), S.Voice ?? windowsDefault,
+            v => { Save(s => s.Voice = v == windowsDefault ? null : v); Refresh(); }, 300);
+
+        var chosen = VoiceId.Parse(S.Voice);
+        var company = VoiceCatalogue.CompanyOf(chosen);
+        var pick = _engine.ReplyVoice();
+        string description;
+        if (company is null) description = "On this PC: nothing leaves it.";
+        else if (pick.Problem is null) description = $"The text of each spoken reply goes to {company}.";
+        else description = pick.Problem;
+
+        var row = Ui.Row("Voice", description, combo);
+        if (company is not null && _engine.Keys.Get(chosen.Engine == VoiceEngine.Gemini ? Vendors.Gemini.KeyName! : Vendors.Groq.KeyName!) is not null
+            && !_engine.Settings.HasConsent(company))
+        {
+            var agree = Ui.Button($"I agree to share with {company}", () =>
+            {
+                _engine.Settings.Update(s => s.ConsentedCompanies.Add(company));
+                Refresh();
+            }, ControlAppearance.Primary);
+            return Ui.Vertical(row, Ui.Card(Ui.Caption($"Spoken replies with this voice send the reply's text to {company}. Withdraw any time in Privacy & memory."), agree));
+        }
+        return row;
     }
 
     private readonly Dictionary<string, Action<double>> _progressViews = [];
