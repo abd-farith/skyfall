@@ -345,8 +345,8 @@ Skyfall acts in the app you last worked in. When you call it from a terminal, th
 | Page | What's there |
 |---|---|
 | **General** | default mode, companion on/off and speed, drawing on screen, start with Windows, rerun setup |
-| **Model & keys** | provider, model, speed vs. care, server address (local and compatible servers), decision model, all API keys |
-| **Voice** | speech-to-text engine, on-device model download/remove, language, microphone picker with a level test, spoken replies and voice |
+| **Model & keys** | provider, model, speed vs. care, server address (local and compatible servers), decision model, API keys grouped by use (keys for models; keys for voice only), each saying what it is used for |
+| **Voice** | speech-to-text engine, on-device model download/remove, language, microphone picker with a level test, spoken replies and their voice (Windows, Supertonic download/remove, Gemini, Groq) |
 | **Safety** | approvals on/off, time to decide on critical steps (10–90 s), allow Drive mode, pointer tolerance (Sensitive / Standard / Assistive), double-check finished tasks |
 | **Privacy & memory** | whole screen or one app, companies you've agreed to (withdraw any), memory items, notes for one app, history on/off and delete all |
 | **Shortcuts** | record a new talk shortcut, restore the default |

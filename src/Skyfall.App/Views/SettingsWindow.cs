@@ -214,9 +214,14 @@ public sealed class SettingsWindow : FluentWindow
             Ui.Combo([("Automatic (recommended)", ""), ("Offline rules only", "offline")], S.Decider is null ? "" : S.Decider == "offline" ? "offline" : "",
                 v => Save(s => s.Decider = v.Length == 0 ? null : "offline"))));
 
-        panel.Children.Add(Ui.Section("API keys"));
+        var keyed = Vendors.All.Where(v => v.KeyName is not null).ToList();
+        panel.Children.Add(Ui.Section("Keys for models"));
         panel.Children.Add(Ui.Caption("Keys are stored in Windows Credential Manager, encrypted for your account. Skyfall never shows a saved key again and never writes keys to files or logs."));
-        foreach (var vendor in Vendors.All.Where(v => v.KeyName is not null))
+        foreach (var vendor in keyed.Where(v => !KeyUses.IsVoiceOnly(v)))
+            panel.Children.Add(KeyRow(vendor));
+        panel.Children.Add(Ui.Section("Keys for voice only"));
+        panel.Children.Add(Ui.Caption("These companies can't plan steps; they only turn your voice into text or read replies aloud (Settings › Voice)."));
+        foreach (var vendor in keyed.Where(KeyUses.IsVoiceOnly))
             panel.Children.Add(KeyRow(vendor));
         return panel;
     }
@@ -266,7 +271,8 @@ public sealed class SettingsWindow : FluentWindow
         var link = new Wpf.Ui.Controls.HyperlinkButton { Content = "Get a key", NavigateUri = vendor.KeyHelpUrl, Padding = new Thickness(4, 0, 4, 0) };
         if (string.IsNullOrEmpty(vendor.KeyHelpUrl)) link.Visibility = Visibility.Collapsed;
         return Ui.Card(
-            Ui.Horizontal(Ui.Text(vendor.DisplayName, strong: true), new Border { Width = 10 }, link),
+            Ui.Horizontal(Ui.Text(vendor.DisplayName.Replace(" (voice only)", ""), strong: true), new Border { Width = 10 }, link),
+            Ui.Caption(KeyUses.Sentence(vendor)),
             status,
             Ui.FieldRow(box, save, saveAnyway, remove),
             result);

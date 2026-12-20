@@ -407,3 +407,32 @@ public class VoiceCatalogueTests
     public void Supertonic_speaks_the_speech_language_else_the_windows_language_else_english(string? setting, string ui, string expected) =>
         Assert.Equal(expected, VoiceModels.SupertonicLanguage(setting, new System.Globalization.CultureInfo(ui)));
 }
+
+public class KeyUsesTests
+{
+    [Fact]
+    public void Each_key_says_what_it_is_used_for()
+    {
+        Assert.Equal("Used for planning.", KeyUses.Sentence(Vendors.Anthropic));
+        Assert.Equal("Used for planning and speech-to-text.", KeyUses.Sentence(Vendors.OpenAI));
+        Assert.Equal("Used for planning, speech-to-text and spoken replies.", KeyUses.Sentence(Vendors.Gemini));
+        Assert.Equal("Used for speech-to-text and spoken replies.", KeyUses.Sentence(Vendors.Groq));
+        Assert.Equal("Used for planning.", KeyUses.Sentence(Vendors.OpenRouter));
+    }
+
+    [Fact]
+    public void Only_groq_is_voice_only()
+    {
+        var voiceOnly = Vendors.All.Where(v => v.KeyName is not null && KeyUses.IsVoiceOnly(v)).ToList();
+        Assert.Equal([Vendors.Groq], voiceOnly);
+        Assert.All(Vendors.Planners, v => Assert.False(KeyUses.IsVoiceOnly(v)));
+    }
+
+    [Fact]
+    public void Voices_that_need_a_key_match_the_keys_that_say_spoken_replies()
+    {
+        Assert.Contains(KeyUses.SpokenReplies, KeyUses.For(Vendors.Gemini));
+        Assert.Contains(KeyUses.SpokenReplies, KeyUses.For(Vendors.Groq));
+        Assert.DoesNotContain(KeyUses.SpokenReplies, KeyUses.For(Vendors.OpenAI)); // its TTS endpoint is being shut down
+    }
+}
