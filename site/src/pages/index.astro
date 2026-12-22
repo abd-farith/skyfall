@@ -1,0 +1,191 @@
+---
+import '../styles/site.css';
+import flar from '../assets/commissioner-latin-flar-normal.woff2?url';
+import Star from '../components/Star.astro';
+import Icon from '../components/Icon.astro';
+import Desk from '../components/Desk.astro';
+import Start from '../components/Start.astro';
+import { DOWNLOAD, SOURCE } from '../data';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const title = 'Skyfall: talk or type, and it gets things done on Windows';
+const description = 'A free, open-source voice and screen agent for Windows 10 and 11. Say or type what you want and Skyfall does the steps in the app you are using. No Electron, no Python, no telemetry.';
+const slides = [
+  ['deck-before', 'What it was given', 'One plain slide titled Q3 numbers with five lines of raw figures'],
+  ['deck-1', 'Q3 revenue up 15%', 'Title slide: Q3 revenue up 15% to 48.2K'],
+  ['deck-2', 'September finish', 'Column chart of monthly revenue: July 15,100, August 14,800, September 18,300'],
+  ['deck-3', 'Online orders', 'Ring chart: 78% of orders in store, 22% online'],
+  ['deck-4', 'Best sellers', 'Bar chart: cold brew 3,420, flat white 2,980, croissant 2,150, brunch plate 1,260'],
+  ['deck-5', 'Profit', 'Four figures: revenue 48.2K, costs 40.8K, profit 7.4K, online orders 22%'],
+  ['deck-6', 'Next steps', 'Three actions: hire 2 baristas, monthly machine service, launch a loyalty card'],
+];
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title}</title>
+  <meta name="description" content={description} />
+  <meta name="theme-color" content="#080C1E" />
+  <link rel="canonical" href={Astro.site + 'skyfall/'} />
+  <link rel="icon" type="image/png" href={`${base}media/icon.png`} />
+  <link rel="apple-touch-icon" href={`${base}apple-touch-icon.png`} />
+  <link rel="preload" as="font" type="font/woff2" href={flar} crossorigin />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content={title} />
+  <meta property="og:description" content={description} />
+  <meta property="og:url" content={Astro.site + 'skyfall/'} />
+  <meta property="og:image" content={Astro.site + 'skyfall/media/share.png'} />
+  <meta name="twitter:card" content="summary_large_image" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <div id="page">
+  <header class="nav wrap">
+    <a class="brand" href={base} aria-label="Skyfall, top of page"><img src={`${base}media/icon.png`} width="32" height="32" alt="" /><span>Skyfall</span></a>
+    <nav aria-label="Page">
+      <a class="wide" href="#desk">How it works</a>
+      <a class="wide" href="#privacy">Privacy</a>
+      <a href={SOURCE}>Source</a>
+      <a href="#start">Download</a>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero" data-band aria-labelledby="h-hero">
+      <div class="wrap hero-in">
+        <h1 id="h-hero"><span class="l1">Talk or type.</span> <span class="l2">It gets things done for you.</span></h1>
+
+        <form class="bar" id="ask" autocomplete="off">
+          <Star class="bar-star" />
+          <label class="sr" for="ask-input">Tell Skyfall what to do on this page</label>
+          <input id="ask-input" name="q" type="text" placeholder="Type what you want done" enterkeyhint="go" />
+          <button type="submit" aria-label="Run"><Icon name="send" size={22} /></button>
+        </form>
+        <div class="tries" role="group" aria-label="Requests you can try">
+          <button type="button" data-try="point me to the download">point me to the download</button>
+          <button type="button" data-try="tidy that desk">tidy that desk</button>
+          <button type="button" data-try="delete this page">delete this page</button>
+        </div>
+        <p class="fine">Rehearsed on this page. The app uses a model.</p>
+
+        <div class="get">
+          <a class="gold" id="hero-download" href={DOWNLOAD}><Icon name="download" size={22} />Download for Windows</a>
+          <p>Preview 0.2.0. Free and open source.<br />Windows 10 and 11. 275 MB.</p>
+        </div>
+      </div>
+    </section>
+
+    <Desk />
+
+    <section class="film ultra" data-band aria-labelledby="h-film">
+      <div class="wrap film-in">
+        <div class="film-text">
+          <h2 id="h-film">The whole idea in 52 seconds</h2>
+          <p>Every window in the film comes from a real run of version 0.2.0. Slow parts are sped up. There is music, but no narration.</p>
+        </div>
+        <div class="player">
+          <video id="film" controls preload="none" playsinline width="1920" height="1080" poster={`${base}media/film-poster.webp`} aria-label="Skyfall launch film, 52 seconds, music only">
+            <source src={`${base}media/skyfall-film.mp4`} type="video/mp4" />
+            <a href={`${base}media/skyfall-film.mp4`}>Download the film</a>
+          </video>
+          <button type="button" class="play" id="film-play" hidden><Icon name="play" size={26} />Play the film</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="deck ultra" data-band aria-labelledby="h-deck">
+      <div class="wrap">
+        <div class="deck-head">
+          <h2 id="h-deck">One slide in, <br />six slides out</h2>
+          <p>Skyfall was given the slide on the left and one sentence. About five minutes later PowerPoint held this deck, with charts you can still edit. These are the slides it made, unretouched.</p>
+        </div>
+        <div class="deck-in">
+          <div class="rail" role="tablist" aria-label="Slides" aria-orientation="vertical">
+            {slides.map(([id, name], i) => (
+              <button type="button" role="tab" id={`tab-${id}`} aria-controls="deck-view" aria-selected={i === 2 ? 'true' : 'false'} tabindex={i === 2 ? 0 : -1} data-i={i}>
+                <img src={`${base}media/${id}.webp`} width="160" height="90" alt="" loading="lazy" /><span>{name}</span>
+              </button>
+            ))}
+          </div>
+          <div class="stage" id="deck-view" role="tabpanel" aria-labelledby="tab-deck-2" tabindex="0">
+            {slides.map(([id, , alt], i) => (
+              <img src={`${base}media/${id}.webp`} width="1600" height="900" alt={alt} loading="lazy" class:list={['slide', { on: i === 2 }]} data-i={i} aria-hidden={i === 2 ? undefined : 'true'} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="asks cobalt" id="safety" data-band aria-labelledby="h-asks">
+      <div class="wrap">
+        <h2 id="h-asks">It asks before it does something you can&rsquo;t take back</h2>
+        <div class="rules">
+          <div>
+            <p class="rule"><strong>It waits for your Allow</strong> before it sends, pays, deletes, installs, changes Windows or signs in.</p>
+            <div class="pill" id="pill" role="group" aria-labelledby="pill-q" aria-describedby="pill-why">
+              <div class="pill-text"><p id="pill-q">Press &ldquo;Send&rdquo; button?</p><p id="pill-why">It sends this email to the whole team.</p></div>
+              <div class="pill-acts"><button type="button" class="allow" id="pill-allow">Allow</button><button type="button" class="deny" id="pill-deny">Don&rsquo;t allow</button></div>
+              <div class="clock" aria-hidden="true"><i id="pill-bar"></i></div>
+            </div>
+            <p class="pill-note"><button type="button" class="text" id="pill-start">Start its clock</button> <span id="pill-out" role="status">In the app you get 60 seconds. Here it&rsquo;s 10. No answer means no.</span></p>
+          </div>
+          <div>
+            <p class="rule"><strong>It just gets on with</strong> opening, typing, scrolling, saving and moving files.</p>
+            <p class="esc"><kbd>Esc</kbd> <kbd>Esc</kbd></p>
+            <p class="esc-say">Twice, and everything stops, in every mode. It works on this page too. <button type="button" class="text" id="stop-all">Stop everything</button></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="leaves cobalt" id="privacy" data-band aria-labelledby="h-leaves">
+      <div class="wrap leaves-in">
+        <h2 id="h-leaves">What leaves your PC</h2>
+        <table>
+          <thead><tr><th scope="col">When</th><th scope="col">What is sent</th><th scope="col">Who gets it</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Skyfall is idle</th><td data-l="What is sent">Nothing</td><td data-l="Who gets it">No one</td></tr>
+            <tr><th scope="row">A request, with a cloud model</th><td data-l="What is sent">Your request, a screenshot of what you chose to share, and the names and contents of the app&rsquo;s buttons and fields. Password fields are blacked out and never read.</td><td data-l="Who gets it">The model company you picked. Skyfall asks you once before the first time.</td></tr>
+            <tr><th scope="row">A request, with a local model and on-device speech</th><td data-l="What is sent">Nothing</td><td data-l="Who gets it">No one</td></tr>
+            <tr><th scope="row">Cloud speech, if you choose it</th><td data-l="What is sent">Your voice clip, or the text of a spoken reply</td><td data-l="Who gets it">The speech company you picked</td></tr>
+            <tr><th scope="row">Checking for a new version</th><td data-l="What is sent">A request for the latest version number, with nothing about you</td><td data-l="Who gets it">github.com</td></tr>
+          </tbody>
+        </table>
+        <div class="made">
+          <p>Use Claude, GPT, Gemini or OpenRouter with your own key, or run a local model with Ollama or LM Studio.</p>
+          <p>Written for Windows in C#. No Electron, no Python, no telemetry. This page has no trackers either.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="horizon" data-band aria-hidden="true"></div>
+
+    <Start />
+  </main>
+
+  <footer class="foot">
+    <div class="wrap"><p>Skyfall is free software under the MIT licence.</p><nav aria-label="Project"><a href={SOURCE}>Source</a><a href={`${SOURCE}/releases`}>Releases</a><a href={`${SOURCE}/issues`}>Report a problem</a><a href={`${SOURCE}/blob/main/SECURITY.md`}>Security</a></nav></div>
+  </footer>
+
+  <!-- The companion lives above the page, like it does above your apps. -->
+  <div id="sky" aria-hidden="true">
+    <svg id="trails"></svg>
+    <svg class="first-trail big"><path d="M-272-404C-248-228-168-82 0 0" pathLength="1" /></svg>
+    <svg class="first-trail phone"><path d="M78-232C70-150 52-54 0 0" pathLength="1" /></svg>
+    <div id="star"><div class="fall"><Star /></div><div id="bubble"><i></i><p>Give me something to do on this page.</p></div></div>
+    <svg id="pointer" viewBox="0 0 24 28"><path d="M3 2v20l5.200-4.600 3.500 8 3.600-1.500-3.500-7.900H19Z"/></svg>
+  </div>
+  </div>
+
+  <div id="ask-pill" class="pill" role="alertdialog" aria-labelledby="ap-q" aria-describedby="ap-why" hidden>
+    <div class="pill-text"><p id="ap-q">Delete everything on this page?</p><p id="ap-why">You can undo it here.</p></div>
+    <div class="pill-acts"><button type="button" class="allow">Allow</button><button type="button" class="deny">Don&rsquo;t allow</button></div>
+  </div>
+  <div id="gone" hidden><p>Gone. You said Allow, so it did.</p><button type="button" class="gold">Undo</button></div>
+  <div id="live" class="sr" role="status"></div>
+  <script>import '../scripts/main';</script>
+</body>
+</html>
