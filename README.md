@@ -21,7 +21,7 @@
   <img src="docs/media/skyfall-demo.gif" alt="Skyfall in Drive mode turning a slide of raw numbers into a six-slide executive deck with charts in PowerPoint" width="600">
 </p>
 
-<!-- Launch film: drag artifacts/demo/skyfall-launch.mp4 into this README in the GitHub web editor, then paste the user-attachments URL it gives you on its own line here. A video committed to the repo won't play inline. -->
+https://github.com/user-attachments/assets/ecc34fc4-bde3-4fb2-b117-feef36f68b43
 
 Skyfall is a voice and screen assistant for Windows. You tell it what you want ("search this page for flights to Goa", "how do I turn on dark mode here?"). It looks at the app you were just using, plans the steps with the AI model you pick, and carries them out. Or, in Guide mode, it shows you where to click. Using it comes down to four things: **talk or type** (hold a shortcut and speak, or tap it and type), **pick a mode** (one click or Tab), **read the response**, and **watch the actions**. There are no windows or cards. A small starlight companion at your pointer shows what it heard, flies to where it acts, and writes the answer beside your pointer, while drawings on the screen point at the things it's talking about. The answer stays until you press Esc or ask the next thing.
 
