@@ -1,0 +1,38 @@
+---
+import Icon from './Icon.astro';
+import { FILES, FOLDERS, MODES } from '../data';
+---
+<section class="desk-band indigo" id="desk" data-band aria-labelledby="h-desk">
+  <div class="wrap">
+    <div class="desk-head">
+      <h2 id="h-desk">One request, four ways to do it</h2>
+      <p>Ask for the same thing in each mode and see who does the work.</p>
+    </div>
+    <div class="desk" data-mode="background">
+      <div class="desk-top">
+        <div class="modes" role="radiogroup" aria-label="Mode">
+          {MODES.map((m, i) => <label><input type="radio" name="mode" value={m.id} checked={i === 0} /><span>{m.name}</span></label>)}
+        </div>
+        <button type="button" class="run" id="desk-run">Sort this folder</button>
+      </div>
+      <div class="brief"><p class="says" id="desk-says">{MODES[0].says}</p><div class="dock" id="dock" aria-hidden="true"></div></div>
+      <div class="desk-main">
+        <div class="folder" aria-label="Inbox folder" role="group">
+          <div class="loose" id="loose">
+            {FILES.map((f, i) => (
+              <button type="button" class="file" data-kind={f.kind} data-i={i} style={`--i:${i}`}><Icon name={f.kind} size={30} /><span>{f.name}</span><small>to {FOLDERS.find((x) => x.kind === f.kind)!.name}</small></button>
+            ))}
+          </div>
+          <div class="trays">
+            {FOLDERS.map((f) => <button type="button" class="tray" data-kind={f.kind}><Icon name="folder" size={26} /><span>{f.name}</span><b data-n="0">empty</b></button>)}
+          </div>
+        </div>
+        <div class="note">
+          <label for="note">Your note</label>
+          <textarea id="note" spellcheck="false" placeholder="Write something here while it works."></textarea>
+        </div>
+      </div>
+      <div class="desk-foot"><p id="desk-status" role="status">Eight files, no order.</p><button type="button" class="text" id="desk-reset" hidden>Put the mess back</button></div>
+    </div>
+  </div>
+</section>

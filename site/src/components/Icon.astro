@@ -1,0 +1,16 @@
+---
+/** One authored set: 24px grid, 1.75 stroke, round joins. */
+const paths: Record<string, string> = {
+  send: 'M4 5.5 20.5 12 4 18.5 7 12Z M7 12h6',
+  download: 'M12 4v11 M7.5 11 12 15.5 16.5 11 M5 20h14',
+  doc: 'M7 3.5h7L18.5 8v12.5h-11.5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 7 3.5Z M14 3.5V8h4.5 M8.5 12.5h7 M8.5 16h4.5',
+  sheet: 'M7 3.5h7L18.5 8v12.5h-11.5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 7 3.5Z M14 3.5V8h4.5 M8.5 12h7v5.5h-7Z M12 12v5.5 M8.5 14.75h7',
+  slides: 'M7 3.5h7L18.5 8v12.5h-11.5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 7 3.5Z M14 3.5V8h4.5 M9 17.5v-2.5 M12 17.5v-5 M15 17.5v-3.5',
+  image: 'M7 3.5h7L18.5 8v12.5h-11.5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 7 3.5Z M14 3.5V8h4.5 M5.8 18l3.7-4.5 3 3.2 1.8-2 3.9 3.8',
+  folder: 'M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2.3H19A1.5 1.5 0 0 1 20.500 9.300V17A1.5 1.500 0 0 1 19 18.500H5A1.500 1.500 0 0 1 3.500 17Z',
+  hand: 'M8 11.500V6.200a1.450 1.450 0 0 1 2.900 0V11 M10.900 10.500V4.700a1.450 1.450 0 0 1 2.900 0V11 M13.800 10.700V6a1.450 1.450 0 0 1 2.900 0v7.500c0 4-2.200 6.500-5.500 6.500-2.700 0-4-1.200-5.300-3.700L4.300 13a1.400 1.400 0 0 1 2.400-1.400L8 13.500',
+  play: 'M8 5.500v13L18.500 12Z',
+};
+const { name, size = 20 } = Astro.props;
+---
+<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={paths[name]}/></svg>

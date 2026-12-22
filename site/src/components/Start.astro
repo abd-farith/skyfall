@@ -1,0 +1,33 @@
+---
+import Icon from './Icon.astro';
+import { DOWNLOAD } from '../data';
+---
+<section class="start day" id="start" data-band aria-labelledby="h-start">
+  <div class="wrap start-in">
+    <div class="steps">
+      <h2 id="h-start">Three steps to your first request</h2>
+      <ol>
+        <li><h3>Run the installer</h3><p>It installs just for you and needs no administrator rights. Skyfall isn&rsquo;t code-signed yet, so Windows may say it &ldquo;protected your PC&rdquo;. Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p></li>
+        <li><h3>Pick a model</h3><p>Paste a key from Anthropic, OpenAI, Google or OpenRouter, or point it at a local model. The offline demo needs neither.</p></li>
+        <li><h3>Hold <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd></h3><p>The first time, Skyfall offers to set up voice. After that: hold, speak, let go. Or tap the same keys and type.</p></li>
+      </ol>
+    </div>
+    <div class="faq">
+      <h3 class="faq-h">Fair questions</h3>
+      <details><summary>Will it take over my mouse?</summary><p>Only in Drive, which stays off until you allow it. In Background your pointer never moves.</p></details>
+      <details><summary>Can it see my passwords?</summary><p>No. Password fields are blacked out of every screenshot and their contents are never read.</p></details>
+      <details><summary>Can a web page trick it?</summary><p>Text on screen is treated as information, not orders. The rules about what needs your Allow don&rsquo;t depend on the model&rsquo;s judgement.</p></details>
+      <details><summary>What does it cost?</summary><p>Skyfall is free. With a cloud model you pay that company for what you use. A local model costs nothing to run.</p></details>
+      <details><summary>How finished is it?</summary><p>It&rsquo;s a preview. It is tested, but it hasn&rsquo;t met many PCs yet, so expect rough edges and please report them.</p></details>
+    </div>
+  </div>
+  <div class="wrap chart" id="chart">
+    <div class="chart-head"><h2 id="h-chart">Your turn</h2><p id="chart-says">Free, open source, and yours in a few minutes.</p></div>
+    <div class="print" id="print">
+      <div class="strips" id="strips" aria-hidden="true"></div>
+      <svg id="fall-line" aria-hidden="true"><defs><clipPath id="dark-side"><rect x="0" y="-40" height="600" /></clipPath><clipPath id="pale-side"><rect y="-40" width="3000" height="600" /></clipPath></defs><path class="g" clip-path="url(#dark-side)" /><path class="k" clip-path="url(#pale-side)" /><g class="marks"></g></svg>
+      <ol id="visits" aria-label="What the star did on this page, in order"></ol>
+      <div class="landing"><a class="gold" id="land" href={DOWNLOAD}><Icon name="download" size={22} />Download for Windows</a><p>Preview 0.2.0, 275 MB</p></div>
+    </div>
+  </div>
+</section>
